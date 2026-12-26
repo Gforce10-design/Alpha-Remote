@@ -79,8 +79,18 @@
   window.fetch = async (path, options) => {
     if (!String(path).startsWith('/api/')) return original(path, options);
     const json = (obj, status = 200) => new Response(JSON.stringify(obj), {status});
+    if (path === '/api/auth/password' && location.search.includes('login')) {
+      state.logins = (state.logins || 0) + 1;
+      state.seconds = Number(options.headers['X-AlphaRemote-Login-Seconds']);
+      state.signedIn = true;
+      return json({ session: 'e'.repeat(64), loginSeconds: state.seconds });
+    }
+    if (path === '/api/auth/logout') {
+      state.signedIn = false;
+      return json({});
+    }
     if (path === '/api/status') {
-      if (location.search.includes('login')) return json({code:'password-required',authRequired:true},401);
+      if (location.search.includes('login') && !state.signedIn) return json({code:'password-required',authRequired:true},401);
       return json(status);
     }
     if (path === '/api/offer') {

@@ -55,6 +55,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         root = new FrameLayout(this);
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) {

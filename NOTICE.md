@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.1, 27 December 2026
+
+The viewer separates local fitting and cropping from physical monitor changes, adds explicit confirmation for monitor adjustments, and keeps the Apple signing identity compatible across local updates. Extra tests cover Android lifecycle events and H.264 playback from the mobile host.
+
 ## Alpha Remote 1.3, 27 December 2026
 
 This build adds a standalone Tailscale and WebRTC mobile sharing engine, owner-initiated screen sharing on Android and iOS, optional Android touch control, native Apple and Windows viewers, additional Linux desktop backends, window-specific display choices and time-limited, in-memory login sessions. The application identity, packaging and user interface differ from both upstream projects.

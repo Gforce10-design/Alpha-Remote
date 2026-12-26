@@ -141,7 +141,7 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
     if (hadToastFocus) restoreToastFocus();
   }
 
-  function showTransferToast(text, { actionLabel, onAction, autoHideMs } = {}) {
+  function showTransferToast(text, { actionLabel, onAction, autoHideMs, purpose = '' } = {}) {
     clearClipboardSurface();
     clearTimeout(toastTimer);
     clearTimeout(toastHideTimer);
@@ -158,6 +158,7 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
       action.onclick = null;
     }
     const toast = $('transferToast');
+    toast.dataset.purpose = purpose;
     if (toast.hidden) {
       toast.hidden = false;
       void toast.offsetWidth;
@@ -173,6 +174,7 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
     clearTimeout(toastTimer);
     clearTimeout(toastHideTimer);
     const toast = $('transferToast');
+    toast.dataset.purpose = 'clipboard';
     const dismiss = $('transferToastDismiss');
     $('transferToastText').textContent = label || '';
     const action = $('transferToastAction');

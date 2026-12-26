@@ -4,11 +4,8 @@ cd "$(dirname "$0")"
 ./build.sh
 app="$HOME/Applications/Alpha Remote.app"
 mkdir -p "$HOME/Applications"
-if [[ -e "$app" ]] && [[ "$(defaults read "$app/Contents/Info" CFBundleIdentifier)" != kr.local.alpharemote ]]; then
-    echo "Another app occupies $app." >&2
-    exit 1
-fi
-rsync -a --delete .build/Alpha Remote.app/ "$app/"
+./check-update.sh ".build/Alpha Remote.app" "$app"
+rsync -a --delete ".build/Alpha Remote.app/" "$app/"
 codesign --verify --deep --strict "$app"
 
 cli_target="$app/Contents/MacOS/AlphaRemote"

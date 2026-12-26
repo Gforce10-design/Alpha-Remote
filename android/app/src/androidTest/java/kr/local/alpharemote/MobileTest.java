@@ -63,14 +63,14 @@ public final class MobileTest extends Instrumentation {
         Bundle result = new Bundle();
         try {
             exercise();
-            result.putString("mobile", "PASS - device list, login, video, F8 then 4, on-screen capture, resize, blur, same session");
+            result.putString("mobile", "PASS - devices, login duration, video, F8+4, touch shortcut, resize, focus, background/resume, close and reopen");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             result.putString("mobile", "FAIL - " + failure.getClass().getSimpleName() + " " + failure.getMessage());
             finish(Activity.RESULT_CANCELED, result);
         }
     }
-    private void exercise() throws Exception {
+    private Activity openFixture() throws Exception {
         Activity activity = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         String peer = read(getContext().getAssets().open("mobile-peer.js"));
@@ -79,8 +79,9 @@ public final class MobileTest extends Instrumentation {
             .replace("<head>", "<head><script>" + peer + "</script>");
         runOnMainSync(() -> {
             MainActivity launch = (MainActivity)activity;
-            // This row points only at the in-app practice origin, never at a real machine.
-            HostDiscovery.Computer device = new HostDiscovery.Computer(ViewerClient.PRACTICE,
+            // Reserved .test origin with every request intercepted by this fixture.
+            // Use a non-practice viewer to exercise the real Activity lifecycle.
+            HostDiscovery.Computer device = new HostDiscovery.Computer(URI.create(ORIGIN),
                 "Test desktop","linux",SystemClock.elapsedRealtime());
             launch.renderHosts(true, java.util.Collections.singletonList(device));
             ViewGroup rows = launch.findViewById(R.id.devices);
@@ -104,10 +105,17 @@ public final class MobileTest extends Instrumentation {
             web.loadUrl(ORIGIN + "?login");
         });
         check("login", "document.querySelector('#authForm:not([hidden])') && document.activeElement.id==='authToken'");
+        return activity;
+    }
+    private void exercise() throws Exception {
+        Activity activity = openFixture();
         sendKeyDownUpSync(KeyEvent.KEYCODE_F8);
         check("local only", "testPeer.offers===0 && document.getElementById('remoteKeysButton').hidden && !document.querySelector('#remoteKeys[open]')");
-        runOnMainSync(() -> web.loadUrl(ORIGIN));
+        js("document.getElementById('loginSeconds').value='900';" +
+            "document.getElementById('authToken').value='synthetic-only';" +
+            "document.getElementById('authSubmit').click()");
         check("webrtc", "window.testPeer?.opened && document.querySelector('#connection').hidden && document.querySelector('#screen').currentTime>0");
+        check("selected duration", "testPeer.seconds===900 && testPeer.logins===1");
         js("document.getElementById('stage').focus()");
         sendKeyDownUpSync(KeyEvent.KEYCODE_F8);
         check("prefix", "document.querySelector('#remoteKeys[open]')");
@@ -134,6 +142,32 @@ public final class MobileTest extends Instrumentation {
         runOnMainSync(() -> activity.onWindowFocusChanged(false));
         check("blur", "!document.querySelector('#remoteKeys[open]') && testPeer.keys.length===12");
         check("continuity", "testPeer.offers===1 && document.getElementById('screen').currentTime>1");
+        js("document.getElementById('displayButton').click()");
+        check("local view first", "document.querySelector('.alphaLocalZoom') && !document.querySelector('.alphaHostModes').open");
+        js("document.querySelector('[data-view=fill]').click();document.querySelector('.alphaViewDone').click()");
+        check("view only", "testPeer.offers===1 && !document.querySelector('#panel').open");
+        js("window.resumed=false;window.addEventListener('alpha-resumed',()=>{window.resumed=true})");
+        ActivityMonitor monitor = addMonitor(ShareActivity.class.getName(), null, false);
+        runOnMainSync(() -> activity.startActivity(new Intent(activity, ShareActivity.class)));
+        Activity other = waitForMonitorWithTimeout(monitor, 7000);
+        removeMonitor(monitor);
+        if (other==null) throw new AssertionError("share screen not opened");
+        SystemClock.sleep(1200);
+        runOnMainSync(() -> {
+            if (((MainActivity)activity).getLifecycle().getCurrentState() != androidx.lifecycle.Lifecycle.State.CREATED)
+                throw new AssertionError("viewer did not stop");
+            if (ScreenShareService.running || ScreenShareService.controlling)
+                throw new AssertionError("sharing must be opt-in");
+            other.finish();
+        });
+        check("resume", "window.resumed && testPeer.logins===1 && testPeer.signedIn && document.querySelector('#connection').hidden");
+        check("video after resume", "document.querySelector('#screen').currentTime>0 && !document.querySelector('#screen').paused");
         runOnMainSync(activity::finish);
+        waitForIdleSync();
+        SystemClock.sleep(1000);
+        Activity reopened = openFixture();
+        if (activity == reopened) throw new AssertionError("old activity reused");
+        check("fresh login", "!testPeer.signedIn && testPeer.offers===0 && document.getElementById('authToken').value===''");
+        runOnMainSync(reopened::finish);
     }
 }

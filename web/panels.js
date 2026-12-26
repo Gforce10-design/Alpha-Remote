@@ -3,6 +3,7 @@ import { copyTextToClipboard } from './clipboard-data.js';
 import { displayModeControls, getDisplayModeVersion, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { getLanguage, t } from './i18n.js';
 import { canSwapCtrlCmd } from './input.js';
+import { viewerArea, recommendedSize } from './resolution.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -106,6 +107,7 @@ export function installPanels({
   onHostUpdate,
   onCodecChange,
   showToast,
+  dismissViewHint,
   restoreStageFocus,
 }) {
   const content = $('panelContent');
@@ -113,6 +115,7 @@ export function installPanels({
   let stopStats = null;
   let streamUpdates = Promise.resolve();
   let disposeModes = () => {};
+  let disposeViewOptions = () => {};
   let syncDataSaverUi = null;
   let syncOpenDisplayPanel = null;
   let creatingVirtualDisplay = false;
@@ -179,6 +182,7 @@ export function installPanels({
   function closePanel() {
     if (!panel.open) return;
     disposeModes();
+    disposeViewOptions();
     panel.close();
   }
 
@@ -193,6 +197,7 @@ export function installPanels({
     stopStats = null;
     input.releaseAll();
     disposeModes();
+    disposeViewOptions();
     syncDataSaverUi = null;
     syncOpenDisplayPanel = null;
     content.replaceChildren();
@@ -210,6 +215,7 @@ export function installPanels({
     if (panel.open) return;
     delete panel.dataset.kind;
     disposeModes();
+    disposeViewOptions();
     syncDataSaverUi = null;
     syncOpenDisplayPanel = null;
     stopStats?.();
@@ -237,8 +243,78 @@ export function installPanels({
 
   async function openDisplayPanel(trigger = $('displayButton')) {
     if (!openPanel(t('toolbar.display'), trigger, 'display')) return;
+    dismissViewHint?.();
+    const language = (ko, en) => getLanguage() === 'ko' ? ko : en;
+    const controller = new AbortController();
+    disposeViewOptions = () => controller.abort();
+    const local = el('section', null, 'alphaLocal');
+    const label = language('이 기기에서만 보기', 'On this device only');
+    const heading = el('div', null, 'alphaViewHeading');
+    const dimensions = el('span', null, 'rowMeta');
+    const done = el('button', language('완료','Done'), 'alphaViewDone');
+    done.type = 'button';
+    done.onclick = closePanel;
+    heading.append(el('strong', label), dimensions, done);
+    const choices = el('div', null, 'alphaLocalZoom');
+    choices.setAttribute('aria-label', label);
+    choices.setAttribute('role', 'group');
+    const modes = [['fit',language('전체 보기','Fit')],['fill',language('화면 채우기','Fill')]];
+    if (!touchViewer) modes.push(['actual', t('panel.actual')]);
+    const helper = el('div', null, 'sub alphaViewHelp');
+    helper.setAttribute('aria-live', 'polite');
+    const pan = el('div', null, 'alphaPan');
+    pan.setAttribute('role','group');
+    pan.setAttribute('aria-label',language('보이는 영역','Visible area'));
+    const refreshView = () => {
+      const area = viewerArea();
+      dimensions.textContent = area.width + ' × ' + area.height + ' · ' + Number(area.density.toFixed(2)) + '×';
+      for (const option of choices.children) {
+        option.setAttribute('aria-pressed', String(option.dataset.view === zoom.viewMode));
+      }
+      const frame = zoom.frame;
+      const horizontal = frame && frame.width > area.width + 1;
+      const vertical = frame && frame.height > area.height + 1;
+      const clipped = zoom.viewMode === 'fill' && (horizontal || vertical);
+      helper.textContent = clipped
+        ? (horizontal ? language('좌우가 잘립니다. 볼 위치를 고르세요.', 'Select which part of the width to show.')
+                      : language('위아래가 잘립니다. 볼 위치를 고르세요.', 'Select which part of the height to show.'))
+        : language('원격 기기의 해상도는 그대로 유지됩니다.', 'The remote screen keeps its resolution.');
+      pan.hidden = !clipped;
+      if (clipped) {
+        const labels = horizontal
+          ? [language('왼쪽','Left'), language('가운데','Center'), language('오른쪽','Right')]
+          : [language('위','Top'), language('가운데','Center'), language('아래','Bottom')];
+        const offset = horizontal ? (zoom.viewport.left-frame.left)/(frame.width-area.width)
+                                  : (zoom.viewport.top-frame.top)/(frame.height-area.height);
+        const list = labels.map((text,index) => {
+          const option = el('button',text);
+          option.type = 'button';
+          option.setAttribute('aria-pressed', String(Math.abs(index/2 - offset) < 0.02));
+          option.onclick = () => {zoom.alignCrop(index/2);refreshView();};
+          return option;
+        });
+        pan.replaceChildren(...list);
+      }
+    };
+    for (const [mode, text] of modes) {
+      const option = el('button', text);
+      option.type = 'button';
+      option.dataset.view = mode;
+      option.onclick = () => {
+        const prefs = getPrefs();
+        if (!prefs) return;
+        prefs.view = mode;
+        save();
+        zoom.setViewMode(mode);
+        refreshView();
+      };
+      choices.append(option);
+    }
+    local.append(heading, choices, helper, pan);
+    content.append(local);
+    refreshView();
     const listBox = el('div', null, 'displaySection');
-    content.append(listBox);
+    content.append(el('div',null,'panelDivider'),el('div',language('원격 화면','Remote screens'),'alphaSectionTitle'),listBox);
 
     const hostSnapshot = getHost();
     const clearDisplayError = () => listBox.querySelectorAll('.displayError').forEach((n) => n.remove());
@@ -318,6 +394,11 @@ export function installPanels({
 
       if (hostData.virtualDisplays !== false && !(hostData.displays || []).some((d) => d.isVirtual)) {
         const add = el('button', t('panel.addVirtualRow'), 'addVirtualRow');
+        if (hostData.platform === 'macos') {
+          const target = recommendedSize(viewerArea(), 'macos');
+          add.textContent = language('+ 이 기기용 가상 화면', '+ Virtual display') + ' · ' +
+            target.width + ' × ' + target.height + (target.hiDPI ? ' 2×' : '');
+        }
         add.type = 'button';
         add.title = t('panel.addVirtualTitle');
         add.disabled = creatingVirtualDisplay;
@@ -335,7 +416,9 @@ export function installPanels({
                 }, 1000)
               : null;
           try {
-            const created = await api('/api/displays', 'POST', viewerMatchTarget(hostData.platform, { virtual: true }));
+            const target = hostData.platform === 'macos' ? recommendedSize(viewerArea(), 'macos')
+              : viewerMatchTarget(hostData.platform, { virtual: true });
+            const created = await api('/api/displays', 'POST', target);
             if (!isSelectionCurrent(creationGeneration)) return;
             await selectDisplay(created, true, creationGeneration);
           } catch (error) {
@@ -350,12 +433,22 @@ export function installPanels({
           }
         };
         nodes.push(add);
+        if (hostData.platform === 'macos') nodes.push(el('div',
+          language('Mac 모니터는 그대로 두고 새 바탕화면을 엽니다.', 'Opens a separate desktop without resizing the Mac monitor.'),
+          'sub alphaVirtualHelp'));
       }
       listBox.replaceChildren(...nodes);
     };
 
     // Render cached displays immediately on open.
     renderDisplayList(hostSnapshot);
+    const resize = () => {
+      refreshView();
+      const add = listBox.querySelector('.addVirtualRow');
+      if (add && getHost()?.platform === 'macos') renderDisplayList(getHost());
+    };
+    window.addEventListener('resize', resize, {signal:controller.signal});
+    $('screen').addEventListener('resize', refreshView, {signal:controller.signal});
 
     const showModes = hostSnapshot.displayModes !== false;
     let modeHost = null;
@@ -410,53 +503,18 @@ export function installPanels({
       }
       if (!modeHost?.querySelector('fieldset:disabled')) renderModeControls(getHost());
     };
-    if (touchViewer) {
-      const local = el('div', null, 'alphaLocalZoom');
-      const action = (label, fill) => {
-        const button = el('button', label);
-        button.type = 'button';
-        button.onclick = () => {
-          const viewport = zoom.viewport;
-          if (!viewport || !zoom.frame) return;
-          const anchor = { x:viewport.left + viewport.width/2, y:viewport.top + viewport.height/2 };
-          zoom.zoomAt(1,anchor);
-          if (fill) zoom.zoomAt(Math.max(viewport.width/zoom.frame.width,viewport.height/zoom.frame.height),anchor);
-          closePanel();
-        };
-        local.append(button);
-      };
-      action(getLanguage()==='ko' ? '전체 보기' : 'Fit', false);
-      action(getLanguage()==='ko' ? '화면 채우기' : 'Fill', true);
-      content.append(local);
-    }
-    if (!touchViewer || showModes) {
-      content.append(el('div', null, 'panelDivider'));
-
-      const controlsBox = el('div', null, 'controlsSection');
-      content.append(controlsBox);
-      if (!touchViewer) {
-        segmentedField(
-          controlsBox,
-          t('panel.scale'),
-          [
-            ['fit', t('panel.fit')],
-            ['actual', t('panel.actual')],
-          ],
-          zoom.viewMode,
-          (mode) => {
-            const prefs = getPrefs();
-            if (!prefs) return;
-            prefs.view = mode;
-            save();
-            zoom.setViewMode(mode);
-          },
-        );
-      }
-      if (showModes) {
-        modeHost = el('div', null, 'modeHost');
-        controlsBox.append(modeHost);
-        renderModeControls(hostSnapshot);
-      }
+    if (showModes) {
+      const display = getDisplay();
+      const section = el('details', null, 'alphaHostModes');
+      section.open = Boolean(display?.isVirtual || display?.canRestore);
+      const title = display?.isVirtual ? language('가상 화면 크기', 'Virtual display size')
+        : hostSnapshot.platform === 'macos' ? language('Mac 모니터 해상도 변경', 'Change Mac monitor resolution')
+        : language('원격 모니터 해상도 변경', 'Change remote monitor resolution');
+      section.append(el('summary',title));
+      modeHost = el('div', null, 'modeHost controlsSection');
+      section.append(modeHost);
+      content.append(section);
+      renderModeControls(hostSnapshot);
     }
     const generation = getSelectionGeneration();
     const listSignature = (h) =>

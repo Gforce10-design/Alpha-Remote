@@ -418,7 +418,7 @@ function startViewer() {
       host.displays.length > 1
         ? host.name + ' · ' + display.name + ' · Alpha Remote'
         : host.name + ' · Alpha Remote';
-    if (!touchViewer) zoom.setViewMode(prefs.view);
+    zoom.setViewMode(prefs.view);
     setLabel('displayButton', display.name);
     $('displayButton').title = t('toolbar.displayTitle');
     displaySwitcher?.refresh();
@@ -518,8 +518,8 @@ function startViewer() {
         if (host?.viewOnly) transfer?.showToast(getLanguage() === 'ko' ? '보기 전용 화면입니다.' : 'View only', 4000);
         if (sizeMismatch(viewerArea(),display) && host?.displayModes !== false && !transfer?.hasActionToast()) {
           const ko = getLanguage() === 'ko';
-          transfer?.showToast(ko ? '이 기기에 맞는 화면 크기를 선택할 수 있습니다.' : 'Choose a size for this device.', {
-            actionLabel: ko ? '추천 보기' : 'Resolutions', autoHideMs: 7200,
+          transfer?.showToast(ko ? '이 기기에서만 화면 크기를 조절할 수 있습니다.' : 'Adjust the picture on this device only.', {
+            actionLabel: ko ? '보기 설정' : 'View options', autoHideMs: 7200, purpose:'view',
             onAction: () => { transfer.hideToast(); reveal(); panels.openDisplayPanel($('displayButton')); },
           });
         }
@@ -657,6 +657,7 @@ function startViewer() {
     onHostUpdate: overlay.receiveHostUpdate,
     onCodecChange: session.resetHevcAutoFallback,
     showToast: (msg, ms) => transfer.showToast(msg, ms),
+    dismissViewHint: () => { if ($('transferToast').dataset.purpose === 'view') transfer.hideToast(); },
     restoreStageFocus,
   });
   displaySwitcher = installDisplaySwitcher({

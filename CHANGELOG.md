@@ -1,5 +1,19 @@
 # Changelog
 
+## Alpha Remote 1.3.1 (2026-12-27)
+
+- 이 기기에서만 표시 배율을 조절합니다. 실제 모니터를 바꿀 때 확인 절차를 추가했습니다.
+- macOS 업데이트 전에 기존 앱과의 서명 호환성을 검사합니다.
+- Android 백그라운드 복귀, 종료 후 로그인과 모바일 호스트의 재생 시험을 추가했습니다.
+
+## Alpha Remote 1.3 (2026-12-27)
+
+- Android, iPhone, iPad용 앱에서 접속과 화면 공유를 지원합니다. iOS 호스트는 보기 전용입니다.
+- Mac, Windows, Linux에서 공유와 접속을 한 앱에 통합했습니다.
+- 창 크기에 맞는 해상도와 로그인 유지 시간 선택을 추가했습니다.
+
+## 원본 프로젝트 변경 내역
+
 All notable changes are documented in this file.
 Each release section is the single source of truth for GitHub Release notes (extracted via `python3 scripts/extract-changelog.py <version>`).
 

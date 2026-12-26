@@ -4,22 +4,24 @@
 
 ## 로컬 빌드
 
-macOS에서 Xcode, Python 3, CMake, JDK 17, Android SDK 36을 준비합니다. 새 파일은 Git에 추가한 후 빌드하세요. `scripts/source-archive.py`가 Git이 추적하는 파일 목록을 사용해 현재 작업본을 묶습니다. 압축 파일로 받은 소스에서는 `SOURCE-FILES.txt`를 사용합니다. 배포용 소스에 민감한 파일을 추가하지 마세요.
+macOS에서 Xcode, Python 3, CMake, JDK 17, Go 1.27.4, Android SDK 36, NDK 28.2.13676358을 준비합니다. 새 파일은 Git에 추가한 후 빌드하세요. `scripts/source-archive.py`가 Git이 추적하는 파일 목록을 사용해 현재 작업본을 묶습니다. 압축 파일로 받은 소스에서는 `SOURCE-FILES.txt`를 사용합니다. 배포용 소스에 민감한 파일을 추가하지 마세요.
 
 ```sh
 export ANDROID_HOME="$HOME/Library/Android/sdk"
+bash scripts/build-mobile.sh android
 (cd android && ./gradlew :app:assembleLocal :app:lintLocal :app:testLocalUnitTest)
 bash tailrtc/scripts/build_mbedtls_min.sh
-SIGN_IDENTITY=- bash macos/build.sh --release
+bash macos/build.sh --release
+bash macos/check-update.sh
 ```
 
-앱은 `android/app/build/outputs/apk/local/app-local.apk`와 `macos/.build/CokacRemote.app`에 생성됩니다. Mac 뷰어는 별도 저장소에서 `INSTALL=0 SIGN_IDENTITY=- bash build.sh`로 빌드합니다. 이 명령은 Mac에 앱을 설치하지 않습니다.
+앱은 `android/app/build/outputs/apk/local/app-local.apk`와 `macos/.build/Alpha Remote.app`에 생성됩니다. Mac 뷰어는 앱에 통합되어 있습니다. 개발용 빌드에서는 기존 설치 앱의 서명 인증서를 그대로 사용합니다. 다른 서명으로 교체하면 macOS에서 권한을 다시 요청할 수 있습니다. 이 명령은 Mac에 앱을 설치하지 않습니다.
 
 ## 자동 시험
 
 ```sh
 node --test tests/*.test.mjs
-COKACREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter 'BinaryInputTests|HEVCLimitsTests|AudioEncoderTests|SessionOwnershipTests|testStaticRoutesMIMETypesHEADAndTraversal'
+ALPHAREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter 'BinaryInputTests|HEVCLimitsTests|AudioEncoderTests|SessionOwnershipTests|testStaticRoutesMIMETypesHEADAndTraversal'
 ```
 
 별도 시험 환경에 Playwright와 Chromium을 준비합니다. Node가 Playwright를 찾지 못하면 설치된 모듈 디렉터리를 `NODE_PATH`로 지정합니다. `web_smoke.py`에는 Chrome 또는 Chrome Headless Shell 실행 파일 위치를 `CHROME`으로 지정할 수 있습니다.
@@ -27,6 +29,9 @@ COKACREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter 'BinaryInputT
 ```sh
 python3 tests/web_smoke.py
 node tests/e2e/mobile-web.mjs
+node tests/e2e/lifetime-resolution.mjs
+ALPHA_WINDOWS=1 ALPHA_DESKTOP=1 node tests/e2e/lifetime-resolution.mjs
+(cd mobile/host && ALPHA_BROWSER_TEST=1 go test -race -count=1 ./...)
 node tests/e2e/frame-compare.cjs /path/to/upstream/web
 ```
 
@@ -41,10 +46,10 @@ cd android
 ./gradlew :app:assembleLocal :app:assembleLocalAndroidTest
 adb -s "$EMULATOR" install -r app/build/outputs/apk/local/app-local.apk
 adb -s "$EMULATOR" install -r app/build/outputs/apk/androidTest/local/app-local-androidTest.apk
-adb -s "$EMULATOR" shell am instrument -w kr.local.cokacviewer.test/kr.local.cokacviewer.MobileTest
+adb -s "$EMULATOR" shell am instrument -w kr.local.alpharemote.test/kr.local.alpharemote.MobileTest
 ```
 
-출력에 `mobile=PASS`와 `INSTRUMENTATION_CODE: -1`이 모두 있어야 합니다. 초기 화면과 로그인 입력 보호, H.264 또는 플랫폼 협상 코덱으로 재생, F8 후 4, 화면 버튼 5, 창 크기 변경, 포커스 해제, 연결 횟수를 확인합니다.
+출력에 `mobile=PASS`와 `INSTRUMENTATION_CODE: -1`이 모두 있어야 합니다. 초기 화면과 로그인 입력 보호, H.264 또는 플랫폼 협상 코덱으로 재생, F8 후 4, 화면 버튼 5, 창 크기 변경, 포커스 해제, 백그라운드에서 복귀했을 때의 로그인, 종료 후 재인증을 확인합니다.
 
 ## iPhone과 iPad 시뮬레이터
 
@@ -55,3 +60,17 @@ python3 tests/e2e/mobile-safari.py "$SIMULATOR_UDID" --screenshot preview.png
 ```
 
 시뮬레이터 Safari가 루프백 HTTP 시험 페이지에 접속합니다. 실제 호스트나 Mac의 화면·키보드는 사용하지 않습니다. 이 시험은 TailRTC가 합성 H.264 프레임을 보내고 Safari 페이지가 영역 캡처 버튼을 선택했을 때, TailRTC 수신부에 정상적인 6개 키 프레임이 도착하는지와 영상이 진행되는지 확인합니다. 결과에서 `captureChord` 값이 `PASS`이고 `offers`가 1이어야 합니다. 시험용 로컬 서버와 송신기는 시험이 끝나면 닫힙니다.
+
+
+## iOS 앱
+
+Xcode와 XcodeGen을 설치하고 저장소 루트에서 실행합니다. 시뮬레이터는 Apple Silicon용입니다. iOS 27용 공유 선택기를 빌드하려면 해당 SDK가 필요합니다.
+
+```sh
+bash scripts/build-mobile.sh iphoneos
+bash scripts/build-mobile.sh iphonesimulator
+(cd ios && xcodegen generate)
+xcodebuild -project ios/AlphaRemote.xcodeproj -scheme AlphaRemote -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath ios/DerivedData CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
+```
+
+실기기용은 프로젝트의 Signing & Capabilities에서 본인의 개발 팀과 기기에 맞는 서명 프로필을 사용합니다. 서명하지 않은 IPA는 실기기에 바로 설치할 수 없습니다.

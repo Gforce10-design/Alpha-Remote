@@ -2208,8 +2208,24 @@ body.external-pointer #remoteKeysButton.floatingKeys:hover { opacity: 1; }
 .alphaResolution select, .alphaResolution button { width: 100%; min-width: 0; min-height: 42px; font-size: 14px; }
 .alphaResolution button:not(:disabled) { background-color: #1c58ac; }
 .alphaResolution p { word-break: keep-all; }
-.alphaLocalZoom { display: flex; gap: 8px; margin: 8px 0; }
-.alphaLocalZoom button { flex: 1; min-height: 42px; }
+.alphaViewHeading { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; }
+.alphaViewHeading strong, .alphaSectionTitle { font-size: 14px; font-weight: 600; }
+.alphaSectionTitle { margin: 0 0 6px; }
+.alphaViewHeading .rowMeta { font-size: 12px; color: #c0c6cf; }
+.alphaViewHeading .alphaViewDone { font-size: 13px; color: #a9d7ff; padding: 7px 9px; min-height: 36px; }
+.alphaLocalZoom, .alphaPan:not([hidden]) { display: flex; gap: 6px; margin: 8px 0; }
+.alphaLocalZoom button, .alphaPan button { flex: 1; min-width: 0; min-height: 42px; padding: 5px 7px; font-size: 14px; }
+.alphaLocalZoom button[aria-pressed="true"], .alphaPan button[aria-pressed="true"] {
+  background-color: #214d87; border-color: #689ee3; color: white;
+}
+.alphaViewHelp, .alphaVirtualHelp { word-break: keep-all; line-height: 1.5; }
+#panelContent details.alphaHostModes summary { cursor: pointer; color: #ffca8e; padding: 7px 2px; font-size: 14px; }
+#panelContent .alphaResolution select { max-width: 100%; }
+.alphaConfirm:not([hidden]) { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; padding: 12px; border-radius: 12px; background: #423426; }
+.alphaConfirm p { grid-column: 1/-1; margin: 0 0 4px; font-size: 14px; line-height: 1.5; word-break: keep-all; }
+.alphaConfirm button { padding: 7px 4px; min-height: 42px; }
+.alphaConfirm [data-confirm-monitor] { background-color: #fac47d; color: #30200c; }
+.alphaConfirm [data-confirm-monitor]:hover:not(:disabled) { background-color: #ffdcac; }
 
 body.read-only :is(#remoteKeysButton, #mouseButton, #mouseDock, #dockKeyboard, #touchCursor),
 body.phone-target #dockKeyboard { display:none !important; }
