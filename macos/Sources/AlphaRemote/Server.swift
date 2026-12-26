@@ -379,7 +379,8 @@ actor HostHTTPServer {
             let cookie = extractCookie(request, name: TR_AUTH_COOKIE) ?? ""
             let check: @Sendable () -> (RemoteGrant?, HostResponse?) = { [password] in
                 password.route(peer: clientIP ?? "", method: request.method, path: request.path,
-                               session: headers["x-cokacremote-session"] ?? "", cookie: cookie, body: body)
+                               session: headers["x-cokacremote-session"] ?? "", cookie: cookie,
+                               lifetime: headers["x-alpharemote-login-seconds"] ?? "", body: body)
             }
             let result = login ? await Task.detached(operation: check).value : check()
             if let reply = result.1 {

@@ -101,6 +101,7 @@ enum PeerDiscovery {
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               let dict = try? JSONObject.decode(data),
               dict["service"] as? String == "alpharemote",
+              JSONObject.bool(dict, "ready") != false,
               let name = dict["name"] as? String else { return nil }
         let viewing = JSONObject.bool(dict, "viewing") ?? false
         let deviceType = dict["deviceType"] as? String
@@ -227,7 +228,10 @@ enum PeerDiscovery {
                     return
                 }
             }
-            let desktopNodes = nodes.filter { ["macOS", "windows", "linux"].contains($0.OS) }
+            let desktopNodes = nodes.filter {
+                ["macos", "windows", "linux"].contains($0.OS.lowercased()) ||
+                ($0.sameOwner && ["ios", "android"].contains($0.OS.lowercased()))
+            }
             let cachedWOL = WakeOnLAN.loadCachedPeers(from: wolCacheURL)
             final class Collector: @unchecked Sendable {
                 let lock = NSLock()

@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3, 27 December 2026
+
+This build adds a standalone Tailscale and WebRTC mobile sharing engine, owner-initiated screen sharing on Android and iOS, optional Android touch control, native Apple and Windows viewers, additional Linux desktop backends, window-specific display choices and time-limited, in-memory login sessions. The application identity, packaging and user interface differ from both upstream projects.
+
 ## Alpha Remote, 27 December 2026
 
 This independent AGPL-3.0 fork combines the CokacRemote macOS host (c3b677f) and CokacRemote Viewer (2adb4be) by Seungtae Kim, plus the Windows and Linux hosts from the cokacremote-v1.1.0 tag. Changes include independent app identities, integrated viewer launch, an Android client, per-platform shortcuts, foreground device discovery, cross-build support and local test fixtures. No endorsement by upstream is implied. Source is offered via the bundled source.zip and the Android export button. Earlier notices follow.

@@ -42,10 +42,17 @@ const linux = [
   ['K', '입력 소스', 'Input source', 'Super Space', ['MetaLeft', 'Space']],
   ...desktopActions.slice(3),
 ];
+const android = [
+  ['X','뒤로','Back','Esc',['Escape']],
+  ['H','홈','Home','Home',['Home']],
+  ['A','최근 앱','Recent apps','Apps',['AppSwitch']],
+];
 export function actionsFor(platform) {
+  if (platform === 'android') return android;
+  if (platform === 'ios') return [];
   return platform === 'windows' ? windows : platform === 'linux' ? linux : shortcuts;
 }
-const platformName = (platform) => ({windows: 'Windows', linux: 'Linux', macos: 'Mac'})[platform] || 'PC';
+const platformName = (platform) => ({windows: 'Windows', linux: 'Linux', macos: 'Mac', android:'Android', ios:'iOS'})[platform] || 'PC';
 const modifiers = [
   ['ControlLeft', '⌃ Ctrl'], ['AltLeft', '⌥ Alt'], ['ShiftLeft', '⇧ Shift'], ['MetaLeft', '⌘ Cmd'],
 ];
@@ -143,7 +150,7 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
     head.append(title, dismiss);
     const hint = node('p', prefix === 'off'
       ? label('버튼을 누르면 원격 컴퓨터에서 실행됩니다.', 'Tap to run remotely.')
-      : label(prefix + '를 놓고 아래 표시된 키를 누르세요.', 'Release ' + prefix + ', then press a marked key.'), 'rkHint');
+      : label(prefix + ' 키를 놓고 아래 표시된 키를 누르세요.', 'Release ' + prefix + ', then press a marked key.'), 'rkHint');
     const grid = node('div', '', 'rkGrid');
     for (const [alias, kr, en, chord, codes] of actionsFor(device)) {
       const button = node('button');
@@ -194,7 +201,7 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
     };
     settings.append(select);
     dialog.append(head, hint, grid);
-    if (transfer) {
+    if (transfer && device !== 'android') {
       const row = node('div', '', 'rkRow rkTransfer');
       const upload = node('button', label('파일 보내기', 'Send files'));
       const copy = node('button', label('복사', 'Copy'));
@@ -212,9 +219,12 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
       row.append(upload, copy, paste);
       dialog.append(row);
     }
-    dialog.append(custom, settings);
+    if (device === 'android') {
+      dialog.append(node('p', label('원격 화면의 키보드를 눌러 글자를 입력하세요.', 'Use the keyboard on the shared screen.'), 'rkHint'));
+    } else dialog.append(custom);
+    dialog.append(settings);
     if (prefix !== 'off') {
-      dialog.append(node('p', label(prefix + '를 두 번 누르면 원래 키가 전달됩니다.',
+      dialog.append(node('p', label(prefix + ' 키를 두 번 누르면 원래 키가 전달됩니다.',
         'Press ' + prefix + ' twice to send the key remotely.'), 'rkFoot'));
     }
   }

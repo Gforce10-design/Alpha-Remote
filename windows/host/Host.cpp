@@ -578,7 +578,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 { std::lock_guard lock(mutex); current = net; }
                 if (!current.authority.empty()) {
                     for (const auto &peer : current.peers) {
-                        if (!peer.sameOwner || !peer.online || peer.os != "android") continue;
+                        if (!peer.sameOwner || !peer.online || (peer.os != "android" && peer.os != "ios" && peer.os != "iOS")) continue;
                         for (const auto &ip : peer.ips) {
                             if (alpha_presence_send(current.ip.c_str(), ip.c_str(), current.authority.c_str())) break;
                         }

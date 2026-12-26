@@ -146,11 +146,16 @@
             <input
               id="authToken"
               type="password"
-              autocomplete="current-password"
+              autocomplete="off"
               placeholder="Access token"
               aria-label="Access token"
               required
             />
+            <label id="loginTime" hidden>
+              <span id="loginTimeLabel">Stay signed in</span>
+              <select id="loginSeconds"></select>
+            </label>
+            <p id="loginHint" hidden></p>
             <button id="authSubmit" type="submit" data-i18n="conn.connect">Connect</button>
             <p id="authError" class="authError" hidden></p>
           </form>

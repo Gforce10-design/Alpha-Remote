@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { displayModeControls, getDisplayModeVersion, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
-import { t } from './i18n.js';
+import { getLanguage, t } from './i18n.js';
 import { canSwapCtrlCmd } from './input.js';
 
 const $ = (id) => document.getElementById(id);
@@ -391,7 +391,14 @@ export function installPanels({
       if (hostData.platform === 'windows') {
         disposeModes = windowsDisplayModes(modeHost, getDisplay(), modeChanged, () => getCurrent()?.id);
       } else {
-        disposeModes = displayModeControls(modeHost, getDisplay().id, modeChanged, hostData);
+        disposeModes = displayModeControls(modeHost, getDisplay().id, modeChanged, hostData, async next => {
+          if (!isSelectionCurrent(generation)) return;
+          closePanel();
+          const refreshed = await api('/api/status');
+          if (!isSelectionCurrent(generation)) return;
+          setHost(refreshed);
+          await selectDisplay(next,true,beginSelection(),false);
+        });
       }
     };
     syncOpenDisplayPanel = (updated) => {
@@ -403,6 +410,25 @@ export function installPanels({
       }
       if (!modeHost?.querySelector('fieldset:disabled')) renderModeControls(getHost());
     };
+    if (touchViewer) {
+      const local = el('div', null, 'alphaLocalZoom');
+      const action = (label, fill) => {
+        const button = el('button', label);
+        button.type = 'button';
+        button.onclick = () => {
+          const viewport = zoom.viewport;
+          if (!viewport || !zoom.frame) return;
+          const anchor = { x:viewport.left + viewport.width/2, y:viewport.top + viewport.height/2 };
+          zoom.zoomAt(1,anchor);
+          if (fill) zoom.zoomAt(Math.max(viewport.width/zoom.frame.width,viewport.height/zoom.frame.height),anchor);
+          closePanel();
+        };
+        local.append(button);
+      };
+      action(getLanguage()==='ko' ? '전체 보기' : 'Fit', false);
+      action(getLanguage()==='ko' ? '화면 채우기' : 'Fill', true);
+      content.append(local);
+    }
     if (!touchViewer || showModes) {
       content.append(el('div', null, 'panelDivider'));
 

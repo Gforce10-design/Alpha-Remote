@@ -30,10 +30,10 @@ final class RemotePassword: @unchecked Sendable {
     }
 
     func route(peer: String, method: String, path: String, session: String, cookie: String,
-               body: Data) -> (RemoteGrant?, HostResponse?) {
+               lifetime: String = "", body: Data) -> (RemoteGrant?, HostResponse?) {
         var result = tr_auth_reply()
         let status = body.withUnsafeBytes { bytes in
-            tr_auth_route(state, peer, method, path, session, cookie,
+            ar_auth_route(state, peer, method, path, session, cookie, lifetime,
                           bytes.bindMemory(to: CChar.self).baseAddress, bytes.count, &result)
         }
         guard status != 0 else {

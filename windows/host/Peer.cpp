@@ -70,7 +70,7 @@ std::vector<TailnetPeer> availableDesktops(
     std::vector<TailnetPeer> desktopPeers;
     desktopPeers.reserve(peers.size());
     for (const auto& p : peers) {
-        if (p.online && isDesktopOs(p.os) && validDns(p.dns)) {
+        if (p.online && (isDesktopOs(p.os) || (p.sameOwner && (p.os=="ios" || p.os=="iOS" || p.os=="android"))) && validDns(p.dns)) {
             desktopPeers.push_back(p);
         }
     }

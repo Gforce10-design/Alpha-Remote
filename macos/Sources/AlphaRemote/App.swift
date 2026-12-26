@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               let source = access.addresses.first(where: { !$0.contains(":") }),
               let dns = access.url.host else { return }
         let authority = dns.lowercased() + ":" + String(access.url.port ?? 443)
-        for peer in access.peers where peer.sameOwner && peer.OS.lowercased() == "android" && peer.Online {
+        for peer in access.peers where peer.sameOwner && ["android", "ios"].contains(peer.OS.lowercased()) && peer.Online {
             if let dest = peer.TailscaleIPs?.first(where: { !$0.contains(":") }) {
                 _ = alpha_presence_send(source, dest, authority)
             }

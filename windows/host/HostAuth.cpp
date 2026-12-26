@@ -253,8 +253,9 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
         tr_auth_reply out{};
         std::string cookie;
         extractDirectCookie(r, cookie, TR_AUTH_COOKIE);
-        int status = tr_auth_route(state.auth.get(), peerIP(r).c_str(), r.method.c_str(), r.path.c_str(),
+        int status = ar_auth_route(state.auth.get(), peerIP(r).c_str(), r.method.c_str(), r.path.c_str(),
                                    r.get_header_value(TR_AUTH_HEADER).c_str(), cookie.c_str(),
+                                   r.get_header_value(AR_LIFETIME_HEADER).c_str(),
                                    r.body.data(), r.body.size(), &out);
         r.authId = out.id;
         // Only discovery routes and cookie-authorized downloads may proceed without a grant.

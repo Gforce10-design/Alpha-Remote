@@ -169,7 +169,7 @@ target_include_directories(alpharemote PRIVATE
   "${CMAKE_CURRENT_BINARY_DIR}"
 )
 if(NOT DEFINED ALPHAREMOTE_VERSION)
-  set(ALPHAREMOTE_VERSION "1.2.0")
+  set(ALPHAREMOTE_VERSION "1.3.0")
 endif()
 target_compile_definitions(alpharemote PRIVATE
   ALPHAREMOTE_VERSION="${ALPHAREMOTE_VERSION}"

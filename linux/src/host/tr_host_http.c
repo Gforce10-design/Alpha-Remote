@@ -415,8 +415,8 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         tr_host_get_caller_ip(host, req, false, peer, sizeof(peer));
         tailhttp_cookie(req, TR_AUTH_COOKIE, cookie, sizeof(cookie));
         tr_auth_reply result;
-        int status = tr_auth_route(host->auth, peer, req->method, req->path,
-                                   tailhttp_header(req, TR_AUTH_HEADER), cookie,
+        int status = ar_auth_route(host->auth, peer, req->method, req->path,
+                                   tailhttp_header(req, TR_AUTH_HEADER), cookie, tailhttp_header(req, AR_LIFETIME_HEADER),
                                    req->body, req->body_len, &result);
         if (status) {
             char extra[320];

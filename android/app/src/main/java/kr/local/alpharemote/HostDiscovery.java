@@ -171,7 +171,7 @@ final class HostDiscovery implements AutoCloseable {
                 JSONObject data = new JSONObject(body.toString("UTF-8"));
                 if (!"alpharemote".equals(data.optString("service")) || !data.optBoolean("ready", false)) return null;
                 String platform = data.optString("platform");
-                if (!platform.matches("macos|windows|linux")) return null;
+                if (!platform.matches("macos|windows|linux|android|ios")) return null;
                 String name = data.optString("name").replaceAll("[\\p{Cntrl}\\p{Cf}]", "").trim();
                 if (name.isEmpty() || name.length() > 96) name = uri.getHost().split("\\.")[0];
                 return new Computer(uri, name, platform, SystemClock.elapsedRealtime());

@@ -1,3 +1,4 @@
+import { resolutionPicker } from './resolution.js';
 import { api } from './api.js';
 import { applyDomI18n, t } from './i18n.js';
 
@@ -109,7 +110,7 @@ export function resolveOfferMaxSize(touchViewer, display = null, dataSaver = fal
     : null;
 }
 
-export function displayModeControls(content, id, onChange, initialHost) {
+export function displayModeControls(content, id, onChange, initialHost, onVirtual) {
   const box = document.getElementById('displayMode').content.firstElementChild.cloneNode(true);
   applyDomI18n(box);
   content.append(box);
@@ -148,15 +149,27 @@ export function displayModeControls(content, id, onChange, initialHost) {
     }
   };
 
+  const updateChoice = resolutionPicker(box, {
+    display: () => display, platform: initialHost?.platform || 'macos',
+    canCreate: !hasVirtual && initialHost?.virtualDisplays !== false,
+    signal: controller.signal,
+    apply: (mode, create) => apply(create ? 'virtual' : 'resolution', undefined, mode),
+  });
   function render() {
+    updateChoice();
     const dpr = window.devicePixelRatio;
     const { width, height, hiDPI } = target();
     note.hidden = dpr === 1 || dpr === 2;
     syncScaleButtons();
     if (!display) return;
     const noPhysicalModes = !display.isVirtual && Array.isArray(display.modes) && display.modes.length === 0;
-    box.hidden = noPhysicalModes;
-    if (noPhysicalModes) return;
+    const noControls = noPhysicalModes && (!onVirtual || hasVirtual || initialHost?.virtualDisplays === false);
+    box.hidden = noControls;
+    if (noPhysicalModes) {
+      if (modeActions) modeActions.hidden = true;
+      virtual.hidden = true;
+      return;
+    }
     const matched =
       display.width === width &&
       display.height === height &&
@@ -202,7 +215,7 @@ export function displayModeControls(content, id, onChange, initialHost) {
       report(error.message);
     }
   }
-  async function apply(action, nextScale) {
+  async function apply(action, nextScale, choice) {
     if (!active() || busy) return;
     bumpDisplayModeVersion();
     busy = box.disabled = true;
@@ -212,17 +225,18 @@ export function displayModeControls(content, id, onChange, initialHost) {
     try {
       if (action === 'virtual') {
         const route = hasVirtual ? '/api/displays/virtual/mode' : '/api/displays';
-        const next = await api(route, 'POST', target(matchScale() === '2', true));
+        const next = await api(route, 'POST', choice || target(matchScale() === '2', true));
         if (!active()) return;
-        location.assign('/display/' + encodeURIComponent(next.id));
+        if (onVirtual) await onVirtual(next);
+        else location.assign('/display/' + encodeURIComponent(next.id));
         return;
       }
-      const body =
-        action === 'restore'
+      const body = choice ||
+        (action === 'restore'
           ? { restore: true }
           : action === 'scale'
             ? { width: display.width, height: display.height, hiDPI: nextScale === '2' }
-            : target();
+            : target());
       display = await api(path, 'POST', body);
       bumpDisplayModeVersion();
       if (active()) {
@@ -290,7 +304,12 @@ export function windowsDisplayModes(content, display, onChange, sessionID) {
   let availableModes = Array.isArray(display.modes)
     ? display.modes
     : (winModesCache.get(display.id) ?? null);
+  const updateChoice = resolutionPicker(box, {
+    display: () => ({...display, modes:availableModes}), platform:'windows',
+    canCreate:false, signal:controller.signal, apply: mode => apply(mode),
+  });
   function render() {
+    updateChoice();
     const [w,h] = target();
     const matched = w === display.pixelWidth && h === display.pixelHeight;
     const modes = Array.isArray(display.modes) ? display.modes : availableModes;

@@ -7,6 +7,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -135,6 +136,7 @@ public final class MainActivity extends ComponentActivity {
         });
         home.findViewById(R.id.refresh).setOnClickListener(v -> refreshDiscovery());
         if (started && viewer == null) refreshDiscovery();
+        findViewById(R.id.share).setOnClickListener(v -> startActivity(new Intent(this,ShareActivity.class)));
         findViewById(R.id.practice).setOnClickListener(v -> open(ViewerClient.PRACTICE));
         findViewById(R.id.source).setOnClickListener(v -> saveSource());
     }
@@ -142,11 +144,16 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        if (viewer != null && !practicing) {
+            viewer.onResume();
+            viewer.evaluateJavascript("window.dispatchEvent(new Event('alpha-resumed'))",null);
+        }
         refreshDiscovery();
     }
     @Override protected void onStop() {
         started = false;
         stopDiscovery();
+        if (viewer != null && !practicing) viewer.onPause();
         super.onStop();
     }
     private void stopDiscovery() {
@@ -178,7 +185,7 @@ public final class MainActivity extends ComponentActivity {
         int gap = Math.round(12 * getResources().getDisplayMetrics().density);
         for (HostDiscovery.Computer device : devices) {
             Button row = new Button(this);
-            String os = switch (device.platform()) { case "macos" -> "Mac"; case "windows" -> "Windows"; default -> "Linux"; };
+            String os = switch (device.platform()) { case "macos" -> "Mac"; case "windows" -> "Windows"; case "android" -> "Android"; case "ios" -> "iOS · 보기 전용"; default -> "Linux"; };
             row.setText(getString(R.string.device_label,device.name(),os,device.address().getHost()));
             row.setTextColor(0xffecf5ff);
             row.setAllCaps(false);

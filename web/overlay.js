@@ -1,4 +1,4 @@
-import { api, login, logout, sessionHeaders } from './api.js';
+import { api, login, loginDurations, logout, sessionHeaders } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { getLanguage, t } from './i18n.js';
 import { formatNetworkPath } from './panels.js';
@@ -650,6 +650,20 @@ export function initOverlay({
     $('reconnect').hidden = true;
     $('authForm').hidden = false;
     $('authHost').textContent = location.host;
+    $('loginTime').hidden = $('loginHint').hidden = !passwordMode;
+    $('loginTimeLabel').textContent = ko ? '로그인 유지 시간' : 'Stay signed in';
+    $('loginHint').textContent = ko ? '백그라운드 시간도 포함합니다. 앱이나 탭을 닫으면 다시 로그인합니다.'
+      : 'Includes background time. Closing the app or tab ends this login.';
+    const time = $('loginSeconds');
+    if (time.options.length === 0) {
+      for (const seconds of loginDurations) {
+        const hours = seconds >= 3600;
+        const label = (hours ? seconds / 3600 : seconds / 60) +
+          (ko ? (hours ? '시간' : '분') : (hours ? ' h' : ' min'));
+        time.add(new Option(label, String(seconds)));
+      }
+      time.value = '3600';
+    }
     $('authToken').placeholder = label;
     $('authToken').setAttribute('aria-label', label);
     $('authToken').value = '';
@@ -679,7 +693,7 @@ export function initOverlay({
     $('authError').hidden = true;
     try {
       if (passwordMode) {
-        if (!await login(token)) return;
+        if (!await login(token, Number($('loginSeconds').value))) return;
       } else {
         await api('/api/auth', 'POST', { token });
       }

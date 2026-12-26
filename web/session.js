@@ -1,6 +1,6 @@
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, isHevcDecodeFailure, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 export { codecName, createHevcFallbackTracker, isHevcDecodeFailure };
-import { api, getClientId, sessionHeaders } from './api.js';
+import { api, getClientId, requireFreshLogin, sessionHeaders } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
@@ -711,6 +711,7 @@ export function initSession({
   };
 
   const recoverConnection = (event) => {
+    if (document.visibilityState === 'visible' && requireFreshLogin()) return;
     if (document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect || !getDisplay()) return;
     const state = current?.pc?.connectionState;
     if (pendingReconnect || !current || state === 'disconnected' || state === 'failed' || state === 'closed') {
@@ -759,6 +760,7 @@ export function initSession({
   };
   document.addEventListener('visibilitychange', recoverConnection);
   window.addEventListener('online', recoverConnection);
+  window.addEventListener('alpha-resumed', recoverConnection);
 
   return {
     get current() { return current; },

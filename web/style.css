@@ -2196,3 +2196,20 @@ body.external-pointer #remoteKeysButton.floatingKeys:hover { opacity: 1; }
 #remoteKeys .rkTransfer button:first-child { background: #1b549e; }
 .rkGrid button small { max-width: calc(100% - 16px); overflow-wrap: anywhere; }
 @media(max-width: 420px) { .rkGrid button small { font-size: 10px; } }
+#loginTime { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+#loginTime select { padding: 8px 34px 8px 12px; min-height: 44px; font-size: 16px; }
+#loginHint { text-align: start; line-height: 1.5; font-size: 12.5px; color: #b0bdd2; word-break: keep-all; margin: 0 0 6px; }
+@media (max-height: 420px) {
+  .connectionCard:has(#authForm:not([hidden])) { padding-block: 10px; }
+  #loginHint { font-size: 11px; }
+  #connection:has(#authForm:not([hidden])) .connectionBrand { display: none; }
+}
+.alphaResolution { display: grid; width: 100%; min-width: 0; gap: 8px; margin-top: 12px; }
+.alphaResolution select, .alphaResolution button { width: 100%; min-width: 0; min-height: 42px; font-size: 14px; }
+.alphaResolution button:not(:disabled) { background-color: #1c58ac; }
+.alphaResolution p { word-break: keep-all; }
+.alphaLocalZoom { display: flex; gap: 8px; margin: 8px 0; }
+.alphaLocalZoom button { flex: 1; min-height: 42px; }
+
+body.read-only :is(#remoteKeysButton, #mouseButton, #mouseDock, #dockKeyboard, #touchCursor),
+body.phone-target #dockKeyboard { display:none !important; }

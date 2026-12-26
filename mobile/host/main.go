@@ -1,0 +1,221 @@
+// Alpha Remote: visible, user-initiated foreground sharing only.
+package main
+
+/*
+#include <stdlib.h>
+*/
+import "C"
+import (
+	"context"
+	"io"
+	"log"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+
+	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/tsnet"
+)
+
+type instance struct {
+	sync.Mutex
+	net      *tsnet.Server
+	platform string
+	state    *ipnstate.Status
+	link     string
+	phase    string
+	share    *host
+	cancel   context.CancelFunc
+}
+
+var lifecycle sync.Mutex
+var device *instance
+
+func main()                      {}
+func currentInstance() *instance { lifecycle.Lock(); defer lifecycle.Unlock(); return device }
+func discard(string, ...any)     {}
+
+//export AlphaPrepare
+func AlphaPrepare(dir, kind *C.char) {
+	platform := C.GoString(kind)
+	if platform != "android" && platform != "ios" {
+		return
+	}
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	if device != nil {
+		return
+	}
+	private := C.GoString(dir)
+	if private == "" || os.MkdirAll(private, 0700) != nil {
+		return
+	}
+	log.SetOutput(io.Discard)
+	os.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
+	ctx, cancel := context.WithCancel(context.Background())
+	name := "alpha-" + platform
+	d := &instance{net: &tsnet.Server{Hostname: name, Dir: private, Logf: discard, UserLogf: discard},
+		phase: "starting", platform: platform, cancel: cancel}
+	device = d
+	go d.start(ctx)
+}
+
+func (d *instance) start(ctx context.Context) {
+	client, err := d.net.LocalClient()
+	if err != nil {
+		d.Lock()
+		d.phase = "error"
+		d.Unlock()
+		return
+	}
+	for ctx.Err() == nil {
+		result, err := client.Status(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			d.Lock()
+			if result.BackendState == "Running" && result.Self != nil && result.Self.Online {
+				d.link = ""
+				if len(result.CertDomains) > 0 && result.CurrentTailnet != nil && result.CurrentTailnet.MagicDNSEnabled {
+					d.state = result
+					d.phase = "ready"
+				} else {
+					d.phase = "https-required"
+				}
+				d.Unlock()
+				return
+			}
+			if u, e := url.Parse(result.AuthURL); e == nil && u.Scheme == "https" && u.Host == "login.tailscale.com" && u.User == nil {
+				d.link = result.AuthURL
+				d.phase = "login"
+			}
+			d.Unlock()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+//export AlphaPhase
+func AlphaPhase() *C.char {
+	d := currentInstance()
+	if d == nil {
+		return C.CString("off")
+	}
+	d.Lock()
+	defer d.Unlock()
+	if d.share != nil {
+		if s := d.share.current(); s != nil && s.connected.Load() {
+			return C.CString("connected")
+		}
+	}
+	return C.CString(d.phase)
+}
+
+//export AlphaLink
+func AlphaLink() *C.char {
+	d := currentInstance()
+	if d == nil {
+		return C.CString("")
+	}
+	d.Lock()
+	defer d.Unlock()
+	if d.phase == "login" {
+		return C.CString(d.link)
+	}
+	if d.state != nil && d.state.Self != nil {
+		return C.CString("https://" + strings.TrimSuffix(d.state.Self.DNSName, ".") + ":7443")
+	}
+	return C.CString("")
+}
+
+//export AlphaShare
+func AlphaShare(data unsafe.Pointer, length, w, h, control C.int) C.int {
+	d := currentInstance()
+	if d == nil || data == nil || length < 8 || length > 1024 {
+		return 0
+	}
+	secret := C.GoBytes(data, length)
+	defer clear(secret)
+	d.Lock()
+	defer d.Unlock()
+	if d.phase != "ready" || d.share != nil {
+		return 0
+	}
+	share, err := newHost(d.net, d.state, d.platform, secret, int(w), int(h), control != 0)
+	if err != nil {
+		return 0
+	}
+	d.share = share
+	d.phase = "sharing"
+	return 1
+}
+func sharedHost() *host {
+	d := currentInstance()
+	if d == nil {
+		return nil
+	}
+	d.Lock()
+	defer d.Unlock()
+	return d.share
+}
+
+//export AlphaFrame
+func AlphaFrame(data unsafe.Pointer, length, w, height, key C.int) {
+	if length <= 0 || length > 16*1024*1024 || data == nil {
+		return
+	}
+	h := sharedHost()
+	if h == nil {
+		return
+	}
+	h.dimensions(int(w), int(height))
+	if s := h.current(); s != nil && s.connected.Load() {
+		h.sendVideo(C.GoBytes(data, length), key != 0)
+	}
+}
+
+//export AlphaNeedsKeyframe
+func AlphaNeedsKeyframe() C.int {
+	if h := sharedHost(); h != nil {
+		if s := h.current(); s != nil && s.connected.Load() && s.keyframe.Load() {
+			return 1
+		}
+	}
+	return 0
+}
+
+//export AlphaActions
+func AlphaActions() *C.char {
+	if h := sharedHost(); h != nil {
+		return C.CString(h.take())
+	}
+	return C.CString("")
+}
+
+//export AlphaStop
+func AlphaStop() {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	if device == nil {
+		return
+	}
+	d := device
+	device = nil
+	d.cancel()
+	d.Lock()
+	if d.share != nil {
+		d.share.close()
+	}
+	d.share = nil
+	d.link = ""
+	d.Unlock()
+	_ = d.net.Close()
+}

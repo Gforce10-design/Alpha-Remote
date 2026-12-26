@@ -1,9 +1,10 @@
 import { api, logout, sessionHeaders } from './api.js';
+import { viewerArea, sizeMismatch } from './resolution.js';
 import { hostOfferSDP, setAudioOffer } from './codec.js';
 import { installRemoteKeys, isMobileViewer } from './remote-keys.js';
 import { viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
-import { initLanguage, onLanguageChange, t } from './i18n.js';
+import { getLanguage, initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
 import { installInput } from './input.js';
 import { installTransfer } from './transfer.js';
@@ -401,6 +402,11 @@ function startViewer() {
       prefs.dataSaver = Boolean(prefs.dataSaver);
     }
     prefs.hdr = Boolean(prefs.hdr);
+    if (host.audioAvailable === false) prefs.audio = false;
+    $('sound').hidden = host.audioAvailable === false;
+    document.body.classList.toggle('read-only', Boolean(host.viewOnly));
+    document.body.classList.toggle('phone-target', ['android','ios'].includes(host.platform));
+    if (host.platform === 'android' && !saved.touch) prefs.touch = 'direct';
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
     if (prefs.codec !== 'auto' && !hostCodecs.includes(prefs.codec)) prefs.codec = 'auto';
@@ -509,6 +515,14 @@ function startViewer() {
     onFirstFrame: () => {
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
+        if (host?.viewOnly) transfer?.showToast(getLanguage() === 'ko' ? '보기 전용 화면입니다.' : 'View only', 4000);
+        if (sizeMismatch(viewerArea(),display) && host?.displayModes !== false && !transfer?.hasActionToast()) {
+          const ko = getLanguage() === 'ko';
+          transfer?.showToast(ko ? '이 기기에 맞는 화면 크기를 선택할 수 있습니다.' : 'Choose a size for this device.', {
+            actionLabel: ko ? '추천 보기' : 'Resolutions', autoHideMs: 7200,
+            onAction: () => { transfer.hideToast(); reveal(); panels.openDisplayPanel($('displayButton')); },
+          });
+        }
         initialHideUntil = performance.now() + 2800;
         reveal(2800);
       } else {
@@ -603,7 +617,7 @@ function startViewer() {
     mode: () => prefs?.touch || 'trackpad',
     getHost,
     getSwapCtrlCmd,
-    send: (data) => getCurrent()?.sendInput(data) ?? false,
+    send: (data) => host?.viewOnly ? false : getCurrent()?.sendInput(data) ?? false,
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,
     onRemoteClipboardAction: transfer.noteRemoteClipboardAction,
@@ -673,7 +687,7 @@ function startViewer() {
     stage, input, touchViewer, transfer, platform: () => host?.platform,
     current: () => {
       const active = getCurrent();
-      return ['macos', 'windows', 'linux'].includes(host?.platform) && active?.inputReady && active.id &&
+      return !host?.viewOnly && ['macos', 'windows', 'linux', 'android'].includes(host?.platform) && active?.inputReady && active.id &&
         !active.switching && video.srcObject && !video.paused ? active : null;
     },
     notify: (text) => transfer.showToast(text, 1800),

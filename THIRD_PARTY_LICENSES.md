@@ -10,6 +10,14 @@ CokacRemote links against the following third-party open-source library:
 |---|---|---|---|
 | **Mbed TLS** | macOS, Windows | Apache-2.0 OR GPL-2.0-or-later | https://github.com/Mbed-TLS/mbedtls |
 
+### Alpha Remote 1.3 platform components
+
+The mobile host uses Tailscale tsnet and Pion WebRTC. The source archive includes
+[mobile module notices](mobile/NOTICES.txt). The Windows package includes the
+Microsoft WebView2 loader and its license. Linux uses the distribution's GTK,
+WebKitGTK, libportal, PipeWire, GStreamer, libswscale, libx264, OpenSSL, X11 and
+Wayland packages. They remain system dependencies.
+
 ### Android viewer
 
 This fork uses the AndroidX Activity library and its transitive Jetpack dependencies

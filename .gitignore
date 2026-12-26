@@ -16,3 +16,8 @@ android/build/
 android/*.iml
 android/*.keystore
 android/*.jks
+mobile/host/static/
+mobile/out/
+ios/build/
+ios/AlphaRemote.xcodeproj/
+ios/DerivedData/

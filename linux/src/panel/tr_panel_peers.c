@@ -56,7 +56,7 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
 
     for (size_t i = 0; i < ts.peer_count && job_count < TR_TS_MAX_PEERS; ++i) {
         const tr_ts_peer_t *tp = &ts.peers[i];
-        if (!is_desktop_os(tp->os)) continue;
+        if (!is_desktop_os(tp->os) && !(tp->same_owner && (!strcasecmp(tp->os,"android") || !strcasecmp(tp->os,"ios")))) continue;
         if (!tp->online) continue;
         const char *host = tp->dns[0] ? tp->dns : tp->ipv4;
         if (!host[0]) continue;

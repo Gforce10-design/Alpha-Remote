@@ -467,7 +467,7 @@ static void *reaper_thread_main(void *arg) {
             if (sharing) {
                 for (size_t i = 0; i < snapshot.peer_count; ++i) {
                     tr_ts_peer_t *peer = &snapshot.peers[i];
-                    if (peer->online && peer->same_owner && strcmp(peer->os, "android") == 0)
+                    if (peer->online && peer->same_owner && (!strcmp(peer->os,"android") || !strcmp(peer->os,"ios") || !strcmp(peer->os,"iOS")))
                         alpha_presence_send(snapshot.ipv4, peer->ipv4, snapshot.authority);
                 }
             }
