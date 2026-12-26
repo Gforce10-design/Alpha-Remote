@@ -7,6 +7,7 @@ package main
 import "C"
 import (
 	"context"
+	"crypto/tls"
 	"io"
 	"log"
 	"net/url"
@@ -22,13 +23,14 @@ import (
 
 type instance struct {
 	sync.Mutex
-	net      *tsnet.Server
-	platform string
-	state    *ipnstate.Status
-	link     string
-	phase    string
-	share    *host
-	cancel   context.CancelFunc
+	net         *tsnet.Server
+	platform    string
+	state       *ipnstate.Status
+	certificate *tls.Certificate
+	link        string
+	phase       string
+	share       *host
+	cancel      context.CancelFunc
 }
 
 var lifecycle sync.Mutex
@@ -94,11 +96,12 @@ func (d *instance) start(ctx context.Context) {
 				}
 				d.phase = "certifying"
 				d.Unlock()
-				phase := checkHTTPS(ctx, client, name, nil)
+				certificate, phase := verifiedCertificate(ctx, selfCertificate{d.net, name}, name, nil)
 				d.Lock()
 				if ctx.Err() == nil {
 					if phase == "ready" {
 						d.state = result
+						d.certificate = certificate
 					}
 					d.phase = phase
 				}
@@ -165,7 +168,7 @@ func AlphaShare(data unsafe.Pointer, length, w, h, control C.int) C.int {
 	if d.phase != "ready" || d.share != nil {
 		return 0
 	}
-	share, err := newHost(d.net, d.state, d.platform, secret, int(w), int(h), control != 0)
+	share, err := newHost(d.net, d.state, d.certificate, d.platform, secret, int(w), int(h), control != 0)
 	if err != nil {
 		return 0
 	}
@@ -231,6 +234,7 @@ func AlphaStop() {
 		d.share.close()
 	}
 	d.share = nil
+	d.certificate = nil
 	d.link = ""
 	d.Unlock()
 	_ = d.net.Close()

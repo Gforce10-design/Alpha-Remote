@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.4 for Android and iOS, 27 December 2026
+
+The mobile host uses the embedded node's Tailscale certificate provider and Go's TLS listener over the node's private network. It validates the device name and trust chain before screen sharing. The test fixture also runs on Android ARM64.
+
 ## Alpha Remote 1.3.3 for Android, 27 December 2026
 
 Check the Tailscale HTTPS certificate before requesting screen projection. Only a fixed status category is shown on failure. No certificate material or challenge values are displayed.

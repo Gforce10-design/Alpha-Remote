@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -252,12 +253,12 @@ func (h *host) platformName() string {
 	return "Android · " + name
 }
 
-func newHost(network *tsnet.Server, state *ipnstate.Status, platform string, password []byte, w, height int, control bool) (*host, error) {
+func newHost(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Certificate, platform string, password []byte, w, height int, control bool) (*host, error) {
 	if state == nil || state.Self == nil || state.Self.UserID == 0 || w <= 0 || height <= 0 {
 		return nil, errors.New("not ready")
 	}
-	name := strings.TrimSuffix(state.Self.DNSName, ".")
-	if !strings.HasSuffix(name, ".ts.net") || len(state.CertDomains) == 0 {
+	name, failure := certificateName(state)
+	if failure != "" || certificate == nil || certificate.Leaf == nil || certificate.Leaf.VerifyHostname(name) != nil || !time.Now().Before(certificate.Leaf.NotAfter) {
 		return nil, errors.New("HTTPS unavailable")
 	}
 	var ip netip.Addr
@@ -290,12 +291,25 @@ func newHost(network *tsnet.Server, state *ipnstate.Status, platform string, pas
 		udp.Close()
 		return nil, err
 	}
-	listener, err := network.ListenTLS("tcp", ":7443")
+	// Listen only inside this tsnet node. Android and iOS do not have
+	// tsnet.ListenTLS's desktop LocalAPI certificate route.
+	tcp, err := network.Listen("tcp", ":7443")
 	if err != nil {
 		authentication.finish()
 		mux.Close()
 		return nil, err
 	}
+	listener := tls.NewListener(tcp, &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		NextProtos: []string{"http/1.1"},
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if hello == nil || !strings.EqualFold(strings.TrimSuffix(hello.ServerName, "."), name) ||
+				!time.Now().Before(certificate.Leaf.NotAfter) {
+				return nil, errors.New("invalid HTTPS host")
+			}
+			return certificate, nil
+		},
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &host{auth: authentication, api: api, mux: mux, platform: platform, authority: name + ":7443", width: w,
 		height: height, control: control && platform == "android", active: true, ctx: ctx, cancel: cancel}

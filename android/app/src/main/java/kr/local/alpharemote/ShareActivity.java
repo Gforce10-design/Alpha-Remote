@@ -170,6 +170,7 @@ public final class ShareActivity extends ComponentActivity {
                 case "cert-challenge" -> R.string.https_challenge;
                 case "cert-timeout" -> R.string.https_timeout;
                 case "cert-provider" -> R.string.https_provider;
+                case "cert-unavailable" -> R.string.https_unavailable;
                 case "error" -> R.string.share_error;
                 case "starting" -> R.string.share_loading;
                 default -> R.string.share_intro;

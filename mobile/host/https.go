@@ -61,6 +61,8 @@ func tlsPhase(err error) string {
 		return "cert-account"
 	case contains("order", "acme:", "acme.", "issuing"):
 		return "cert-order"
+	case contains("embedded https unavailable", "disabled on android", "disabled on ios", "404 not found"):
+		return "cert-unavailable"
 	case contains("403", "denied", "forbidden", "not authorized"):
 		return "cert-denied"
 	default:
@@ -80,39 +82,43 @@ func certificateName(state *ipnstate.Status) (string, string) {
 	return name, ""
 }
 
-// Check the same tsnet certificate source used by ListenTLS, before the OS
-// projection prompt. Keep tsnet in charge of storage and renewal. No private
-// keys are retained here or sent across the mobile bridge.
-func checkHTTPS(ctx context.Context, source certificateSource, name string, roots *x509.CertPool) string {
+// Validate the chain and device name in the app's process before any OS
+// projection prompt. Only a TLS certificate held in RAM reaches the listener.
+// Production passes nil for roots, which selects the system trust store.
+func verifiedCertificate(ctx context.Context, source certificateSource, name string, roots *x509.CertPool) (*tls.Certificate, string) {
 	ctx, cancel := context.WithTimeout(ctx, 85*time.Second)
 	defer cancel()
 	cert, key, err := source.CertPair(ctx, name)
 	defer clear(key)
 	if ctx.Err() != nil {
-		return tlsPhase(ctx.Err())
+		return nil, tlsPhase(ctx.Err())
 	}
 	if err != nil {
-		return tlsPhase(err)
+		return nil, tlsPhase(err)
 	}
 	pair, err := tls.X509KeyPair(cert, key)
 	if err != nil || len(pair.Certificate) == 0 {
-		return "cert-format"
+		return nil, "cert-format"
 	}
 	leaf, err := x509.ParseCertificate(pair.Certificate[0])
 	if err != nil {
-		return "cert-format"
+		return nil, "cert-format"
 	}
 	if leaf.VerifyHostname(name) != nil || net.ParseIP(name) != nil {
-		return "cert-name"
+		return nil, "cert-name"
 	}
 	intermediates := x509.NewCertPool()
 	for _, raw := range pair.Certificate[1:] {
 		issuer, e := x509.ParseCertificate(raw)
 		if e != nil {
-			return "cert-format"
+			return nil, "cert-format"
 		}
 		intermediates.AddCert(issuer)
 	}
 	_, err = leaf.Verify(x509.VerifyOptions{DNSName: name, Roots: roots, Intermediates: intermediates})
-	return tlsPhase(err)
+	if err != nil {
+		return nil, tlsPhase(err)
+	}
+	pair.Leaf = leaf
+	return &pair, "ready"
 }

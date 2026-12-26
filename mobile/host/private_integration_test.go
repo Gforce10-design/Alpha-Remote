@@ -30,7 +30,6 @@ import (
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
-	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
 	"testing"
 	"time"
@@ -54,7 +53,7 @@ func TestPrivateNetworkRoundTrip(t *testing.T) {
 		}
 	}
 	mock := &testcontrol.Server{
-		DERPMap:   integration.RunDERPAndSTUN(t, discard, "127.0.0.1"),
+		DERPMap:   mobileTestRelay(t),
 		DNSConfig: &tailcfg.DNSConfig{Proxied: true}, MagicDNSDomain: "test-remote.ts.net",
 		AllOnline: true, AllNodesSameUser: true, Logf: discard,
 	}
@@ -106,18 +105,21 @@ func TestPrivateNetworkRoundTrip(t *testing.T) {
 	if identity != hostname || issue != "" {
 		t.Fatal("invalid test certificate name")
 	}
-	clientAPI, err := sender.LocalClient()
-	stopOn(err, "start local certificate provider")
-	if phase := checkHTTPS(ctx, clientAPI, hostname, pool); phase != "ready" {
+	provider := selfCertificate{sender, hostname}
+	readyCert, phase := verifiedCertificate(ctx, provider, hostname, pool)
+	if phase != "ready" || readyCert == nil {
 		t.Fatal("preflight did not accept fixture certificate", phase)
 	}
-	if phase := checkHTTPS(ctx, clientAPI, hostname, x509.NewCertPool()); phase == "ready" {
-		t.Fatal("untrusted fixture certificate accepted")
+	if got, phase := verifiedCertificate(ctx, provider, hostname, x509.NewCertPool()); phase == "ready" || got != nil {
+		t.Fatal("untrusted issuer accepted")
+	}
+	if got, phase := verifiedCertificate(ctx, provider, "unrelated.example.ts.net", pool); phase != "cert-name" || got != nil {
+		t.Fatal("unexpected device name accepted")
 	}
 	t.Log("CHECK TLS preflight accepts the fixture trust chain and rejects an unknown issuer")
 	secret := []byte(randomID())
 	defer clear(secret)
-	h, err := newHost(sender, state, "android", secret, 1280, 720, true)
+	h, err := newHost(sender, state, readyCert, "android", secret, 1280, 720, true)
 	stopOn(err, "start-production-host")
 	defer h.close()
 	endpoint := "https://" + h.authority

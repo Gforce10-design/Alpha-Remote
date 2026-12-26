@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"testing"
 )
@@ -39,4 +40,9 @@ func TestHTTPSPreparation(t *testing.T) {
 	if checkHTTPS(ctx, fixtureProvider{}, "test.example.ts.net", nil) != "off" {
 		t.Fatal("cancelled certificate became active")
 	}
+}
+
+func checkHTTPS(ctx context.Context, source certificateSource, name string, roots *x509.CertPool) string {
+	_, phase := verifiedCertificate(ctx, source, name, roots)
+	return phase
 }

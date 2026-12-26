@@ -185,7 +185,7 @@ struct ShareScreen:View {
         case "cert-network","cert-timeout": return "인증서 서버에 연결하지 못했습니다. 인터넷과 DNS 설정을 확인해 주세요."
         case "cert-name","cert-challenge": return "공유 기기 이름과 인증서 주소를 확인하지 못했습니다. Tailscale 설정을 확인하세요."
         case "cert-trust","cert-format": return "인증서를 검증할 수 없어 화면 공유를 시작하지 않았습니다."
-        case "cert-account","cert-order","cert-provider","cert-denied": return "Tailscale 인증서 발급에 실패했습니다. 현재 화면 공유는 꺼져 있습니다."
+        case "cert-account","cert-order","cert-provider","cert-denied","cert-unavailable": return "Tailscale 인증서 발급에 실패했습니다. 현재 화면 공유는 꺼져 있습니다."
         default: return "Tailscale 로그인과 HTTPS 인증서 설정을 확인하세요."
         }
     }

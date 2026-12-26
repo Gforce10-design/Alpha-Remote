@@ -39,12 +39,13 @@
     <string name="https_challenge">발급 기관이 공유 주소의 DNS 소유 확인을 마치지 못했습니다. 잠시 후 다시 시도하세요.</string>
     <string name="https_timeout">인증서 확인 시간이 초과됐습니다. 잠시 후 다시 준비하세요.</string>
     <string name="https_provider">Tailscale 인증서 서비스가 정상 응답하지 않았습니다. 공유를 시작하지 않았습니다.</string>
+    <string name="https_unavailable">공유 기기의 인증서 기능을 불러오지 못했습니다. 공유를 시작하지 않았습니다.</string>
     <string name="retry_setup">공유 준비 다시 시도</string>
     <string name="prepare_share">공유 준비</string>
     <string name="share_login">Tailscale에서 공유용 기기를 등록한 뒤 이 화면으로 돌아오세요.</string>
     <string name="sign_in">Tailscale 로그인</string>
     <string name="share_loading">Tailscale 연결을 준비하고 있습니다…</string>
-    <string name="share_ready">HTTPS 인증서 확인 완료. 이번 공유에 사용할 비밀번호를 정하세요. 제어를 허용하지 않으면 상대방은 화면만 볼 수 있습니다.</string>
+    <string name="share_ready">이 기기의 HTTPS 인증서 확인 완료. 이번 공유에 사용할 비밀번호를 정하세요. 제어를 허용하지 않으면 상대방은 화면만 볼 수 있습니다.</string>
     <string name="share_https">Tailscale의 MagicDNS와 HTTPS 인증서 설정을 확인하세요.</string>
     <string name="share_error">공유를 준비하지 못했습니다. 네트워크와 Tailscale을 확인하고 다시 시도하세요.</string>
     <string name="session_secret">이번 공유 비밀번호 (8자 이상)</string>
