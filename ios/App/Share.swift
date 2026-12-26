@@ -177,6 +177,18 @@ struct ShareScreen:View {
     @Environment(\.dismiss) var dismiss
     @StateObject private var host=Sharing()
     @State private var password=""
+    private var setupMessage:String {
+        switch host.phase {
+        case "cert-limit": return "인증서 발급 횟수 제한에 도달했습니다. 반복해서 요청하지 말고 잠시 후 다시 준비하세요."
+        case "cert-clock": return "인증서 날짜가 맞지 않습니다. 기기의 날짜와 시간을 확인하세요."
+        case "cert-storage": return "앱 전용 인증서 폴더에 접근할 수 없습니다. 기기 여유 공간을 확인하세요."
+        case "cert-network","cert-timeout": return "인증서 서버에 연결하지 못했습니다. 인터넷과 DNS 설정을 확인해 주세요."
+        case "cert-name","cert-challenge": return "공유 기기 이름과 인증서 주소를 확인하지 못했습니다. Tailscale 설정을 확인하세요."
+        case "cert-trust","cert-format": return "인증서를 검증할 수 없어 화면 공유를 시작하지 않았습니다."
+        case "cert-account","cert-order","cert-provider","cert-denied": return "Tailscale 인증서 발급에 실패했습니다. 현재 화면 공유는 꺼져 있습니다."
+        default: return "Tailscale 로그인과 HTTPS 인증서 설정을 확인하세요."
+        }
+    }
     var body:some View {
         NavigationStack {
             Form {
@@ -188,10 +200,14 @@ struct ShareScreen:View {
                         Text("이 OS 버전에서는 앱 내부 화면만 공유합니다.").font(.footnote)
                     }
                     switch host.phase {
-                    case "off":Button("공유용 Tailscale 기기 등록 준비"){host.prepare()}
+                    case "off":
+                        Text("준비 단계에서 HTTPS 인증서를 확인합니다. 새로 발급하면 기기의 DNS 이름이 공개 인증서 기록에 남을 수 있습니다.").font(.footnote)
+                        Button("공유용 Tailscale 기기 등록 준비"){host.prepare()}
                     case "starting":ProgressView("Tailscale 연결 준비 중")
                     case "login":Button("Tailscale 로그인"){host.signIn()}
+                    case "certifying":ProgressView("HTTPS 인증서 확인 중")
                     case "ready":
+                        Text("HTTPS 인증서 확인 완료").font(.footnote)
                         SecureField("이번 공유 비밀번호 (8자 이상)",text:$password)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                         Button("화면 공유 승인 요청"){host.begin(password);password=""}
@@ -199,7 +215,7 @@ struct ShareScreen:View {
                     case "sharing","connected":
                         Text(host.phase=="connected" ? "화면을 보고 있는 기기가 있습니다." : "연결 대기 중")
                         Text(host.address).textSelection(.enabled)
-                    default:Text("Tailscale 로그인과 HTTPS 인증서 설정을 확인하세요.")
+                    default:Text(setupMessage)
                     }
                     if !host.info.isEmpty {Text(host.info).foregroundStyle(.orange)}
                 }
