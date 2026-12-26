@@ -25,6 +25,7 @@
     <string name="device_label">%1$s  ·  %2$s  →\n%3$s</string>
     <string name="share_title">이 기기 화면 공유</string>
     <string name="share_intro">처음 공유할 때 Tailscale에서 이 앱을 별도 기기로 승인하세요. 로그인 후 Tailscale 내부 전용 접속 주소가 생성됩니다.</string>
+    <string name="retry_setup">공유 준비 다시 시도</string>
     <string name="prepare_share">공유 준비</string>
     <string name="share_login">Tailscale에서 공유용 기기를 등록한 뒤 이 화면으로 돌아오세요.</string>
     <string name="sign_in">Tailscale 로그인</string>

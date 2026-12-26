@@ -96,11 +96,14 @@ public final class ShareActivity extends ComponentActivity {
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).show());
         start.setOnClickListener(v -> {
             switch (ShareEngine.phase()) {
+            case "error":
+            case "https-required":
             case "off":
                 if (preparing) return;
                 preparing = true;
                 start.setEnabled(false);
                 ShareEngine.work.execute(() -> {
+                    if (!"off".equals(ShareEngine.phase())) ShareEngine.stop();
                     ShareEngine.prepare(getNoBackupFilesDir().getAbsolutePath()+"/alpha-node");
                     runOnUiThread(() -> { preparing=false; render(); });
                 });
@@ -138,9 +141,10 @@ public final class ShareActivity extends ComponentActivity {
         control.setVisibility(ready?View.VISIBLE:View.GONE);
         access.setVisibility(ready&&!RemoteTouch.available()?View.VISIBLE:View.GONE);
         start.setVisibility(sharing?View.GONE:View.VISIBLE);
-        start.setEnabled(!requesting && (ready||phase.equals("login")||phase.equals("off")));
+        boolean retry = phase.equals("error") || phase.equals("https-required");
+        start.setEnabled(!requesting && (ready||phase.equals("login")||phase.equals("off")||retry));
         stop.setVisibility(phase.equals("off")?View.GONE:View.VISIBLE);
-        start.setText(ready?R.string.request_share:phase.equals("login")?R.string.sign_in:R.string.prepare_share);
+        start.setText(retry?R.string.retry_setup:ready?R.string.request_share:phase.equals("login")?R.string.sign_in:R.string.prepare_share);
         if (sharing) {
             status.setText(getString(phase.equals("connected")?R.string.share_connected:R.string.share_waiting,
                 ShareEngine.link(), getString(ScreenShareService.controlling ? R.string.touch_mode:R.string.watch_mode)));

@@ -55,6 +55,12 @@ func AlphaPrepare(dir, kind *C.char) {
 	}
 	log.SetOutput(io.Discard)
 	os.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
+	// In an Android app HOME and TMPDIR can both be absent and the working
+	// directory can be /. tsnet initializes its local support directory even
+	// with log uploads disabled. Keep it within the app's private state.
+	if os.Setenv("TS_LOGS_DIR", private) != nil {
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	name := "alpha-" + platform
 	d := &instance{net: &tsnet.Server{Hostname: name, Dir: private, Logf: discard, UserLogf: discard},

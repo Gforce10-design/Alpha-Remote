@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 /** A separate test APK drives the installed, non-debuggable local viewer. */
 public final class MobileTest extends Instrumentation {
     private static final String ORIGIN = "https://mobile.test/";
+    private boolean shareSetup;
     private WebView web;
     private static String read(InputStream input) throws Exception {
         try (InputStream in = input; ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
@@ -58,9 +59,24 @@ public final class MobileTest extends Instrumentation {
             "window.testPeer?.keys?.length,document.activeElement?.id]");
         throw new AssertionError(label + " " + state);
     }
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        shareSetup = args != null && "yes".equals(args.getString("checkShareSetup"));
+        start();
+    }
     @Override public void onStart() {
         Bundle result = new Bundle();
+        if (shareSetup) {
+            try {
+                String state = checkSetup();
+                result.putString("setup", state);
+                finish("login".equals(state) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+            } catch (Throwable problem) {
+                result.putString("setup","test-error " + problem.getClass().getSimpleName());
+                finish(Activity.RESULT_CANCELED,result);
+            }
+            return;
+        }
         try {
             exercise();
             result.putString("mobile", "PASS - devices, login duration, video, F8+4, touch shortcut, resize, focus, background/resume, close and reopen");
@@ -68,6 +84,35 @@ public final class MobileTest extends Instrumentation {
         } catch (Throwable failure) {
             result.putString("mobile", "FAIL - " + failure.getClass().getSimpleName() + " " + failure.getMessage());
             finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+    // Explicitly requested on a disposable emulator. Stop before signing in,
+    // registering a device, requesting projection or asking for accessibility.
+    private String checkSetup() throws Exception {
+        Activity a = startActivitySync(new Intent(getTargetContext(),ShareActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            if (!"off".equals(ShareEngine.phase())) return "already-running";
+            runOnMainSync(() -> a.findViewById(R.id.shareStart).performClick());
+            long until = SystemClock.uptimeMillis() + 45000;
+            while (SystemClock.uptimeMillis() < until) {
+                String phase = ShareEngine.phase();
+                if ("login".equals(phase)) {
+                    URI link = URI.create(ShareEngine.link());
+                    if (!"https".equals(link.getScheme()) || !"login.tailscale.com".equals(link.getHost())) return "unexpected-login-domain";
+                    if (ScreenShareService.running || ScreenShareService.controlling) return "unexpected-sharing";
+                    return "login";
+                }
+                if ("error".equals(phase)) return "error";
+                if ("https-required".equals(phase)) return "https-required";
+                if ("ready".equals(phase)) return "already-registered";
+                SystemClock.sleep(200);
+            }
+            return "setup-timeout";
+        } finally {
+            runOnMainSync(a::finish);
+            waitForIdleSync();
+            ShareEngine.work.submit(ShareEngine::stop).get(10, TimeUnit.SECONDS);
         }
     }
     private Activity openFixture() throws Exception {

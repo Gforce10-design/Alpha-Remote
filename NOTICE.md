@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.2 for Android, 27 December 2026
+
+Mobile hosting uses Tailscale’s Android interface support and the app’s private state directory. Users can retry sharing setup after an error without leaving the screen.
+
 ## Alpha Remote 1.3.1, 27 December 2026
 
 Mac build 6 monitors keyboard mapping helper completion before launch to prevent a race when the viewer closes. It also avoids starting another remap during pending restoration.
