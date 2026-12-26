@@ -102,6 +102,19 @@ func TestPrivateNetworkRoundTrip(t *testing.T) {
 			KeyPEM:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk}),
 		}, nil
 	})
+	identity, issue := certificateName(state)
+	if identity != hostname || issue != "" {
+		t.Fatal("invalid test certificate name")
+	}
+	clientAPI, err := sender.LocalClient()
+	stopOn(err, "start local certificate provider")
+	if phase := checkHTTPS(ctx, clientAPI, hostname, pool); phase != "ready" {
+		t.Fatal("preflight did not accept fixture certificate", phase)
+	}
+	if phase := checkHTTPS(ctx, clientAPI, hostname, x509.NewCertPool()); phase == "ready" {
+		t.Fatal("untrusted fixture certificate accepted")
+	}
+	t.Log("CHECK TLS preflight accepts the fixture trust chain and rejects an unknown issuer")
 	secret := []byte(randomID())
 	defer clear(secret)
 	h, err := newHost(sender, state, "android", secret, 1280, 720, true)

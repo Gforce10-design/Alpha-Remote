@@ -86,11 +86,21 @@ func (d *instance) start(ctx context.Context) {
 			d.Lock()
 			if result.BackendState == "Running" && result.Self != nil && result.Self.Online {
 				d.link = ""
-				if len(result.CertDomains) > 0 && result.CurrentTailnet != nil && result.CurrentTailnet.MagicDNSEnabled {
-					d.state = result
-					d.phase = "ready"
-				} else {
-					d.phase = "https-required"
+				name, failure := certificateName(result)
+				if failure != "" {
+					d.phase = failure
+					d.Unlock()
+					return
+				}
+				d.phase = "certifying"
+				d.Unlock()
+				phase := checkHTTPS(ctx, client, name, nil)
+				d.Lock()
+				if ctx.Err() == nil {
+					if phase == "ready" {
+						d.state = result
+					}
+					d.phase = phase
 				}
 				d.Unlock()
 				return

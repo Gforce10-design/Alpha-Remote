@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.3 for Android, 27 December 2026
+
+Check the Tailscale HTTPS certificate before requesting screen projection. Only a fixed status category is shown on failure. No certificate material or challenge values are displayed.
+
 ## Alpha Remote 1.3.2 for Windows, 27 December 2026
 
 The MinGW build embeds the supplied Common Controls manifest for Windows startup. Windows tests use an isolated fixture with no live keyboard or screen capture.

@@ -95,7 +95,9 @@ public final class ShareActivity extends ComponentActivity {
             .setPositiveButton(R.string.accessibility_settings,(dialog,which) ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).show());
         start.setOnClickListener(v -> {
-            switch (ShareEngine.phase()) {
+            String current = ShareEngine.phase();
+            if ("cert-limit".equals(current)) return;
+            switch (current.startsWith("cert-") ? "error" : current) {
             case "error":
             case "https-required":
             case "off":
@@ -141,7 +143,8 @@ public final class ShareActivity extends ComponentActivity {
         control.setVisibility(ready?View.VISIBLE:View.GONE);
         access.setVisibility(ready&&!RemoteTouch.available()?View.VISIBLE:View.GONE);
         start.setVisibility(sharing?View.GONE:View.VISIBLE);
-        boolean retry = phase.equals("error") || phase.equals("https-required");
+        boolean retry = phase.equals("error") || phase.equals("https-required") ||
+                (phase.startsWith("cert-") && !phase.equals("cert-limit"));
         start.setEnabled(!requesting && (ready||phase.equals("login")||phase.equals("off")||retry));
         stop.setVisibility(phase.equals("off")?View.GONE:View.VISIBLE);
         start.setText(retry?R.string.retry_setup:ready?R.string.request_share:phase.equals("login")?R.string.sign_in:R.string.prepare_share);
@@ -153,6 +156,20 @@ public final class ShareActivity extends ComponentActivity {
                 case "ready" -> R.string.share_ready;
                 case "login" -> R.string.share_login;
                 case "https-required" -> R.string.share_https;
+                case "certifying" -> R.string.https_checking;
+                case "cert-limit" -> R.string.https_limit;
+                case "cert-name" -> R.string.https_name;
+                case "cert-clock" -> R.string.https_clock;
+                case "cert-storage" -> R.string.https_storage;
+                case "cert-format" -> R.string.https_format;
+                case "cert-trust" -> R.string.https_trust;
+                case "cert-network" -> R.string.https_network;
+                case "cert-denied" -> R.string.https_denied;
+                case "cert-account" -> R.string.https_account;
+                case "cert-order" -> R.string.https_order;
+                case "cert-challenge" -> R.string.https_challenge;
+                case "cert-timeout" -> R.string.https_timeout;
+                case "cert-provider" -> R.string.https_provider;
                 case "error" -> R.string.share_error;
                 case "starting" -> R.string.share_loading;
                 default -> R.string.share_intro;
