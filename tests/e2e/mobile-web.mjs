@@ -49,9 +49,19 @@ async function scenario(name, width, height, mobile, ua) {
     assert.equal(await peer(() => testPeer.offers),0);
     await shot('login');
     await page.goto('http://127.0.0.1:48721/');
-    await page.waitForFunction(() => testPeer.opened && document.querySelector('#connection').hidden &&
-      document.querySelector('#screen').currentTime > 0);
+    await page.waitForFunction(() => testPeer.opened && testPeer.videoReady &&
+      ['connected', 'completed'].includes(testPeer.receiver.iceConnectionState) && document.querySelector('#connection').hidden &&
+      !document.querySelector('#screen').paused && document.querySelector('#screen').currentTime > 0);
     await page.locator('#stage').focus();
+    if (name !== 'desktop') {
+      // Reproduce the initial interval with a frame visible before input is ready.
+      await peer(() => Object.defineProperty(testPeer.receiver, 'iceConnectionState',
+        { value: 'checking', configurable: true }));
+      await page.keyboard.press('F8');
+      assert.equal(await page.locator('#remoteKeys').isVisible(), false);
+      await peer(() => { delete testPeer.receiver.iceConnectionState; });
+      await page.waitForFunction(() => ['connected','completed'].includes(testPeer.receiver.iceConnectionState));
+    }
     await shot('stream');
     const start = await peer(() => document.querySelector('#screen').currentTime);
     if (name === 'desktop') {
@@ -120,7 +130,10 @@ async function scenario(name, width, height, mobile, ua) {
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.mouse.move(796,435);
     await page.mouse.click(796,435,{button:'right'});
-    await page.mouse.wheel(0,80);
+    if (useWebKit) {
+      // Playwright cannot drive a native wheel on mobile WebKit.
+      await page.dispatchEvent('#stage','wheel',{clientX:796,clientY:435,deltaY:80});
+    } else await page.mouse.wheel(0,80);
     await page.waitForFunction(() => testPeer.pointer.includes(4));
     await page.keyboard.press('F9');
     await page.keyboard.press('4');
@@ -155,9 +168,11 @@ async function scenario(name, width, height, mobile, ua) {
   } catch (error) {
     await shot('failure');
     console.error(name, errors, await peer(() => ({
+      videoReady:testPeer?.videoReady, paused:document.getElementById('screen')?.paused,
+      elapsed:document.getElementById('screen')?.currentTime, hidden:document.getElementById('connection')?.hidden,
       rtc:typeof RTCPeerConnection, canvas:typeof HTMLCanvasElement.prototype.captureStream,
       state:window.testPeer?.pc?.connectionState,
-      gathering:[testPeer.pc, testPeer.receiver].map(pc => [pc?.signalingState,pc?.iceGatheringState,pc?.iceConnectionState,pc?.localDescription?.sdp.match(/^a=candidate:/gm)?.length || 0]), opened:window.testPeer?.opened,
+      gathering:[testPeer.pc, testPeer.receiver].map(pc => [pc?.connectionState,pc?.signalingState,pc?.iceGatheringState,pc?.iceConnectionState,pc?.localDescription?.sdp.match(/^a=candidate:/gm)?.length || 0]), opened:window.testPeer?.opened,
       error:window.testPeer?.error, title:document.querySelector('#connectionTitle')?.textContent,
       active:document.activeElement?.id, keys:window.testPeer?.keys?.length,
     })));

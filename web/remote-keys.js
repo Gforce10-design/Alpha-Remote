@@ -185,9 +185,10 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
   sync();
   onLanguageChange(sync);
   new MutationObserver(sync).observe(connection, { attributes: true, attributeFilter: ['hidden'] });
-  launcher.onclick = () => {
+  function requestMenu() {
     if (!open()) notify(label('원격 화면이 연결되면 사용할 수 있습니다.', 'Wait for the remote screen to connect.'));
-  };
+  }
+  launcher.onclick = requestMenu;
   dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
   dialog.addEventListener('click', (event) => {
     if (event.target !== dialog) return;
@@ -215,10 +216,14 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
       consume(event);
       swallowed.add(code);
       run(match ? match[4] : [prefix]);
-    } else if (code === prefix && [stage, document.body, document.documentElement].includes(event.target) &&
-               [stage, document.body, document.documentElement].includes(document.activeElement) && open()) {
+    } else if (code === prefix && connection.hidden && !panel?.open && !document.hidden &&
+               [stage, document.body, document.documentElement].includes(event.target) &&
+               [stage, document.body, document.documentElement].includes(document.activeElement)) {
+      // Video, input and playback can become ready on different turns, notably
+      // in WebKit. Never leak a configured menu key to a not-yet-ready peer.
       consume(event);
       swallowed.add(code);
+      requestMenu();
     }
   }
   window.addEventListener('keydown', keyEvent, true);

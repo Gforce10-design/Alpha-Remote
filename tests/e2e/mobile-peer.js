@@ -46,6 +46,7 @@
         state.opened = true;
       }
       channel.onmessage = ({data}) => {
+        if (data === 'video-ready') state.videoReady = true;
         if (typeof data === 'string') return;
         const bytes = new Uint8Array(data);
         if ([5,6].includes(bytes[0])) {

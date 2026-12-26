@@ -4,6 +4,20 @@ import { createInputHarness } from './input-harness.mjs';
 import { hostOfferSDP } from '../web/codec.js';
 import { aliasFor, isMobileViewer, menuCode, shortcuts } from '../web/remote-keys.js';
 import { inputSender } from '../web/input-sender.js';
+import { shortcutChannelReady } from '../web/session.js';
+
+test('WebKit aggregate state may lag live ICE and channel state, but closed transports stay blocked', () => {
+  const pc = { connectionState: 'connecting', iceConnectionState: 'connected' };
+  const open = { readyState: 'open' };
+  assert.ok(shortcutChannelReady(pc, open));
+  assert.ok(shortcutChannelReady({ ...pc, iceConnectionState:'completed' }, open));
+  for (const state of ['closed', 'disconnected', 'failed']) {
+    assert.equal(shortcutChannelReady({ ...pc, connectionState:state }, open), false);
+    assert.equal(shortcutChannelReady({ ...pc, iceConnectionState:state }, open), false);
+  }
+  assert.equal(shortcutChannelReady(pc, {readyState:'closing'}), false);
+  assert.equal(shortcutChannelReady(pc, {readyState:'connecting'}), false);
+});
 
 const desktop = { platform: 'MacIntel', userAgent: 'Safari AppleWebKit/605', maxTouchPoints: 0 };
 const ipad = { ...desktop, maxTouchPoints: 5 };
