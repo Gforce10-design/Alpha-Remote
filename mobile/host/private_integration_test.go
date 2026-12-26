@@ -22,6 +22,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strconv"
 	"strings"
 	"tailscale.com/ipn/ipnlocal"
 	"tailscale.com/ipn/ipnstate"
@@ -37,7 +39,13 @@ import (
 func TestPrivateNetworkRoundTrip(t *testing.T) {
 	t.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
 	t.Setenv("TS_LOGS_DIR", t.TempDir())
-	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
+	seconds, budget := 900, 75*time.Second
+	realTime := os.Getenv("ALPHA_REAL_TIME_LOGIN") == "1"
+	if realTime {
+		seconds = 300
+		budget = 360 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
 	stopOn := func(err error, step string) {
 		t.Helper()
@@ -118,7 +126,7 @@ func TestPrivateNetworkRoundTrip(t *testing.T) {
 		req, err := http.NewRequestWithContext(ctx, method, endpoint+path, bytes.NewReader(body))
 		stopOn(err, "build-request")
 		req.Header.Set("Origin", endpoint)
-		req.Header.Set("X-AlphaRemote-Login-Seconds", "900")
+		req.Header.Set("X-AlphaRemote-Login-Seconds", strconv.Itoa(seconds))
 		if login.Session != "" {
 			req.Header.Set("X-CokacRemote-Session", login.Session)
 		}
@@ -145,84 +153,127 @@ func TestPrivateNetworkRoundTrip(t *testing.T) {
 	}
 	send("GET", "/api/status", nil, 401, nil)
 	send("POST", "/api/auth/password", secret, 200, &login)
-	if login.LoginSeconds != 900 || len(login.Session) != 64 {
+	start := time.Now()
+	if login.LoginSeconds != seconds || len(login.Session) != 64 {
 		t.Fatal("failed user login")
 	}
 	send("GET", "/api/status", nil, 200, nil)
-	t.Log("CHECK production mobile API and TLS, same owner, 15 minute login")
-	pc, err := receiver.ListenPacket("udp4", net.JoinHostPort(rip.String(), "0"))
-	stopOn(err, "receiver-udp")
-	defer pc.Close()
-	cfg := webrtc.SettingEngine{}
-	mux := webrtc.NewICEUDPMux(nil, pc)
-	defer mux.Close()
-	cfg.SetICEUDPMux(mux)
-	cfg.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
-	a := webrtc.NewAPI(webrtc.WithSettingEngine(cfg))
-	session, err := a.NewPeerConnection(webrtc.Configuration{})
-	stopOn(err, "peer")
-	defer session.Close()
-	seen := make(chan bool, 1)
-	session.OnTrack(func(track *webrtc.TrackRemote, recv *webrtc.RTPReceiver) {
-		_, _, e := track.ReadRTP()
+	t.Logf("CHECK production mobile API and TLS, same owner, %d second login", seconds)
+	exerciseMedia := func() {
+		pc, err := receiver.ListenPacket("udp4", net.JoinHostPort(rip.String(), "0"))
+		stopOn(err, "receiver-udp")
+		t.Cleanup(func() { pc.Close() })
+		cfg := webrtc.SettingEngine{}
+		mux := webrtc.NewICEUDPMux(nil, pc)
+		t.Cleanup(func() { mux.Close() })
+		cfg.SetICEUDPMux(mux)
+		cfg.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+		a := webrtc.NewAPI(webrtc.WithSettingEngine(cfg))
+		session, err := a.NewPeerConnection(webrtc.Configuration{})
+		stopOn(err, "peer")
+		t.Cleanup(func() { session.Close() })
+		seen := make(chan bool, 1)
+		session.OnTrack(func(track *webrtc.TrackRemote, recv *webrtc.RTPReceiver) {
+			_, _, e := track.ReadRTP()
+			select {
+			case seen <- e == nil && strings.EqualFold(track.Codec().MimeType, "video/H264"):
+			default:
+			}
+		})
+		channel, err := session.CreateDataChannel("input", nil)
+		stopOn(err, "input")
+		_, err = session.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly})
+		stopOn(err, "receive")
+		offer, err := session.CreateOffer(nil)
+		stopOn(err, "offer")
+		stopOn(session.SetLocalDescription(offer), "local-sdp")
+		data, _ := json.Marshal(map[string]string{"sdp": offer.SDP})
+		var answer struct{ SDP string }
+		send("POST", "/api/offer", data, 200, &answer)
+		if !strings.Contains(answer.SDP, " "+ip.String()+" ") {
+			t.Fatal("private UDP candidate missing")
+		}
+		stopOn(session.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer.SDP}), "remote-sdp")
+		until := time.Now().Add(12 * time.Second)
+		for channel.ReadyState() != webrtc.DataChannelStateOpen && time.Now().Before(until) {
+			time.Sleep(30 * time.Millisecond)
+		}
+		if channel.ReadyState() != webrtc.DataChannelStateOpen {
+			t.Fatalf("no SCTP channel (%s)", session.ConnectionState().String())
+		}
+		for range 5 {
+			h.sendVideo([]byte{0, 0, 0, 1, 0x65, 0x88, 0x80, 0x13, 0x02}, true)
+			time.Sleep(30 * time.Millisecond)
+		}
 		select {
-		case seen <- e == nil && strings.EqualFold(track.Codec().MimeType, "video/H264"):
-		default:
+		case success := <-seen:
+			if !success {
+				t.Fatal("bad RTP")
+			}
+		case <-time.After(4 * time.Second):
+			t.Fatal("H264 timed out")
 		}
-	})
-	channel, err := session.CreateDataChannel("input", nil)
-	stopOn(err, "input")
-	_, err = session.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly})
-	stopOn(err, "receive")
-	offer, err := session.CreateOffer(nil)
-	stopOn(err, "offer")
-	stopOn(session.SetLocalDescription(offer), "local-sdp")
-	data, _ := json.Marshal(map[string]string{"sdp": offer.SDP})
-	var answer struct{ SDP string }
-	send("POST", "/api/offer", data, 200, &answer)
-	if !strings.Contains(answer.SDP, " "+ip.String()+" ") {
-		t.Fatal("private UDP candidate missing")
-	}
-	stopOn(session.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer.SDP}), "remote-sdp")
-	until := time.Now().Add(12 * time.Second)
-	for channel.ReadyState() != webrtc.DataChannelStateOpen && time.Now().Before(until) {
-		time.Sleep(30 * time.Millisecond)
-	}
-	if channel.ReadyState() != webrtc.DataChannelStateOpen {
-		t.Fatalf("no SCTP channel (%s)", session.ConnectionState().String())
-	}
-	for range 5 {
-		h.sendVideo([]byte{0, 0, 0, 1, 0x65, 0x88, 0x80, 0x13, 0x02}, true)
-		time.Sleep(30 * time.Millisecond)
-	}
-	select {
-	case success := <-seen:
-		if !success {
-			t.Fatal("bad RTP")
+		for _, tag := range []byte{2, 3} {
+			touch := make([]byte, 11)
+			touch[0] = tag
+			binary.LittleEndian.PutUint16(touch[3:], 32768)
+			binary.LittleEndian.PutUint16(touch[5:], 16384)
+			stopOn(channel.Send(touch), "tap")
 		}
-	case <-time.After(4 * time.Second):
-		t.Fatal("H264 timed out")
-	}
-	for _, tag := range []byte{2, 3} {
-		touch := make([]byte, 11)
-		touch[0] = tag
-		binary.LittleEndian.PutUint16(touch[3:], 32768)
-		binary.LittleEndian.PutUint16(touch[5:], 16384)
-		stopOn(channel.Send(touch), "tap")
-	}
-	events := []action{}
-	for i := 0; i < 150 && len(events) < 2; i++ {
-		time.Sleep(20 * time.Millisecond)
-		if s := h.take(); s != "" {
-			var batch []action
-			stopOn(json.Unmarshal([]byte(s), &batch), "parse-event")
-			events = append(events, batch...)
+		events := []action{}
+		for i := 0; i < 150 && len(events) < 2; i++ {
+			time.Sleep(20 * time.Millisecond)
+			if s := h.take(); s != "" {
+				var batch []action
+				stopOn(json.Unmarshal([]byte(s), &batch), "parse-event")
+				events = append(events, batch...)
+			}
 		}
+		if len(events) != 2 || events[0].Kind != "down" || events[1].Kind != "up" || events[0].X < .49 || events[0].X > .51 || events[1].Y < .24 || events[1].Y > .26 {
+			t.Fatal("tap coordinates not received")
+		}
+		t.Log("CHECK WebRTC via private UDP: H264 packet and return tap at 50%,25%")
 	}
-	if len(events) != 2 || events[0].Kind != "down" || events[1].Kind != "up" || events[0].X < .49 || events[0].X > .51 || events[1].Y < .24 || events[1].Y > .26 {
-		t.Fatal("tap coordinates not received")
+	exerciseMedia()
+	if realTime {
+		// Background video must close on idle. The same login must still be
+		// accepted for a new media session up to the absolute deadline.
+		waitUntil := func(seconds int) {
+			t.Helper()
+			select {
+			case <-time.After(time.Until(start.Add(time.Duration(seconds) * time.Second))):
+			case <-ctx.Done():
+				t.Fatal("test context expired")
+			}
+		}
+		waitUntil(105)
+		if h.current() == nil {
+			t.Fatal("video ended before idle deadline")
+		}
+		t.Log("CHECK 105s: original video still live")
+		waitUntil(132)
+		if h.current() != nil {
+			t.Fatal("idle video not retired")
+		}
+		send("GET", "/api/status", nil, 200, nil)
+		exerciseMedia()
+		t.Log("CHECK 132s: idle video closed, same login resumed video and input")
+		for _, second := range []int{160, 190, 220, 250, 280, 295} {
+			waitUntil(second)
+			send("POST", "/api/auth/ping", nil, 200, nil)
+			if h.current() == nil {
+				t.Fatal("active connection ended early")
+			}
+		}
+		t.Log("CHECK 295s: heartbeat still accepted")
+		waitUntil(305)
+		send("GET", "/api/status", nil, 401, nil)
+		if h.current() != nil {
+			t.Fatal("absolute expiry left active media")
+		}
+		t.Log("CHECK 305s: both authentication and video expired")
+		return
 	}
-	t.Log("CHECK WebRTC via private UDP: H264 packet and return tap at 50%,25%")
 	send("POST", "/api/auth/logout", nil, 200, nil)
 	if h.current() != nil {
 		t.Fatal("connection survived logout")

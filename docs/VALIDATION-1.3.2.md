@@ -42,6 +42,12 @@ adb shell am instrument -w -e secondaryDisplay yes -e targetPlatform windows kr.
 
 로컬 Tailscale 시험 제어 서버와 메모리 내 임시 노드 두 대를 사용합니다. 운영 Tailscale 계정의 로그인 정보와 시스템의 신뢰 저장소를 변경하지 않습니다. 테스트 전용 TLS 인증서의 이름과 신뢰 체인을 검증합니다. 앱의 호스트 코드에서 기기 확인, 시간 선택 로그인, WebRTC 영상 패킷, 터치 좌표 수신, 로그아웃을 검사합니다. 별도 브라우저 시험에서 실제 H.264 디코딩과 Android 제어·보기 전용, iOS 보기 전용을 확인합니다. **운영체제의 화면 공유 승인과 물리적 터치 실행은 별도 단계입니다.**
 
+호스트 쪽의 실제 경과 시간을 확인하려면 다음 시험을 별도로 실행합니다. 105초와 132초에 각각 장시간 유휴 상태인 영상 연결을 확인합니다. 최초 로그인으로 영상을 다시 연결한 뒤 295초까지 주기적으로 상태를 알리고, 305초가 지나면 활성 영상과 로그인 자격이 모두 만료됐는지 확인합니다.
+
+```sh
+(cd mobile/host && ALPHA_REAL_TIME_LOGIN=1 go test -race -tags=integration -count=1 -timeout=380s -run '^TestPrivateNetworkRoundTrip$' -v .)
+```
+
 ## 4. iPhone과 iPad 앱 내부 뷰어
 
 Xcode, esbuild, 부팅된 Apple Silicon용 일회용 iPhone과 iPad 시뮬레이터가 필요합니다. esbuild가 기본 경로에 없으면 ESBUILD 환경 변수로 경로를 지정합니다.
