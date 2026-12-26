@@ -85,13 +85,13 @@ function startViewer() {
   const getPrefs = () => prefs;
   let swapCtrlCmd = false;
   try {
-    swapCtrlCmd = localStorage.getItem('cokacremote.swapCtrlCmd') === '1';
+    swapCtrlCmd = localStorage.getItem('alpharemote.swapCtrlCmd') === '1';
   } catch {}
   const getSwapCtrlCmd = () => swapCtrlCmd;
   const setSwapCtrlCmd = (enabled) => {
     swapCtrlCmd = Boolean(enabled);
     try {
-      localStorage.setItem('cokacremote.swapCtrlCmd', swapCtrlCmd ? '1' : '0');
+      localStorage.setItem('alpharemote.swapCtrlCmd', swapCtrlCmd ? '1' : '0');
     } catch {}
     input?.releaseAll?.();
   };
@@ -135,7 +135,7 @@ function startViewer() {
     return hz;
   });
 
-  const prefKey = () => 'cokacremote.display.' + display.id;
+  const prefKey = () => 'alpharemote.display.' + display.id;
   function save() {
     if (!display || !prefs) return;
     try {
@@ -267,7 +267,7 @@ function startViewer() {
 
   let hasPlayedFirstFrame = false;
   let initialHideUntil = 0;
-  let toolbarPinned = localStorage.getItem('cokacremote.pinBar') === '1';
+  let toolbarPinned = localStorage.getItem('alpharemote.pinBar') === '1';
   function refreshPin() {
     const btn = $('pinBarButton');
     btn.setAttribute('aria-pressed', String(toolbarPinned));
@@ -282,7 +282,7 @@ function startViewer() {
   }
   $('pinBarButton').onclick = () => {
     toolbarPinned = !toolbarPinned;
-    localStorage.setItem('cokacremote.pinBar', toolbarPinned ? '1' : '0');
+    localStorage.setItem('alpharemote.pinBar', toolbarPinned ? '1' : '0');
     refreshPin();
     restoreStageFocus($('pinBarButton'));
   };
@@ -337,7 +337,7 @@ function startViewer() {
         location.pathname.split('/')[1] === 'display'
           ? decodeURIComponent(location.pathname.split('/')[2] || '')
           : null;
-      const id = routeID ?? localStorage.getItem('cokacremote.lastDisplay');
+      const id = routeID ?? localStorage.getItem('alpharemote.lastDisplay');
       let next = host.displays.find((d) => d.id === id);
       const fellBackFromRoute = Boolean(routeID && !next);
       next ??= host.displays.find((d) => d.primary) || host.displays[0];
@@ -404,14 +404,14 @@ function startViewer() {
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
     if (prefs.codec !== 'auto' && !hostCodecs.includes(prefs.codec)) prefs.codec = 'auto';
-    localStorage.setItem('cokacremote.lastDisplay', display.id);
+    localStorage.setItem('alpharemote.lastDisplay', display.id);
     const path = '/display/' + encodeURIComponent(display.id);
     if (push) history.pushState(null, '', path);
     else if (location.pathname !== path) history.replaceState(null, '', path);
     document.title =
       host.displays.length > 1
-        ? host.name + ' · ' + display.name + ' · CokacRemote'
-        : host.name + ' · CokacRemote';
+        ? host.name + ' · ' + display.name + ' · Alpha Remote'
+        : host.name + ' · Alpha Remote';
     if (!touchViewer) zoom.setViewMode(prefs.view);
     setLabel('displayButton', display.name);
     $('displayButton').title = t('toolbar.displayTitle');
@@ -670,10 +670,10 @@ function startViewer() {
     restoreStageFocus,
   });
   installRemoteKeys({
-    stage, input, touchViewer,
+    stage, input, touchViewer, transfer, platform: () => host?.platform,
     current: () => {
       const active = getCurrent();
-      return host?.platform === 'macos' && active?.inputReady && active.id &&
+      return ['macos', 'windows', 'linux'].includes(host?.platform) && active?.inputReady && active.id &&
         !active.switching && video.srcObject && !video.paused ? active : null;
     },
     notify: (text) => transfer.showToast(text, 1800),

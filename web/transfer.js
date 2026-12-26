@@ -657,7 +657,23 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
     }
   });
 
+  function pickFiles(session) {
+    if (!session || getCurrent() !== session) return;
+    const picker = document.createElement('input');
+    picker.type = 'file';
+    picker.multiple = true;
+    picker.onchange = async () => {
+      const files = Array.from(picker.files || []);
+      if (!files.length || getCurrent() !== session || !session.inputReady) return;
+      const { items, topLevelNames } = await collectDroppedItems([], files);
+      if (getCurrent() !== session || !session.inputReady) return;
+      enqueueDropJob(items, topLevelNames, 'downloads', {});
+      restoreStageFocus?.();
+    };
+    picker.click();
+  }
   return {
+    pickFiles,
     showToast: (text, opts) =>
       showTransferToast(text, typeof opts === 'number' ? { autoHideMs: opts } : (opts || {})),
     hideToast: hideTransferToast,

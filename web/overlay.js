@@ -191,8 +191,8 @@ export function initOverlay({
   load,
 } = {}) {
   let hostUpdating = false;
-  let completedUpdateVersion = sessionStorage.getItem('cokacremote-updated-version');
-  sessionStorage.removeItem('cokacremote-updated-version');
+  let completedUpdateVersion = sessionStorage.getItem('alpharemote-updated-version');
+  sessionStorage.removeItem('alpharemote-updated-version');
   let updatePollTimer;
   let updatePollGeneration = 0;
   let hudTimer;
@@ -262,7 +262,7 @@ export function initOverlay({
       hostUpdating = false;
       ++updatePollGeneration;
       clearTimeout(updatePollTimer);
-      sessionStorage.removeItem('cokacremote-updated-version');
+      sessionStorage.removeItem('alpharemote-updated-version');
       completedUpdateVersion = null;
       const session = getCurrent();
       if (session?.pc.connectionState === 'connected') {
@@ -278,7 +278,7 @@ export function initOverlay({
     }
     if (update?.state !== 'installing' || hostUpdating) return;
     panels.closePanel();
-    sessionStorage.setItem('cokacremote-updated-version', update.available || '');
+    sessionStorage.setItem('alpharemote-updated-version', update.available || '');
     showConnection(t('update.reconnectingTitle', { version: update.available || '' }));
     hostUpdating = true;
     $('connectionSub').textContent = t('update.reconnectingSub');
@@ -655,8 +655,8 @@ export function initOverlay({
     $('authToken').value = '';
     $('authToken').autocomplete = passwordMode ? 'off' : 'current-password';
     if (code === 'password-unset') {
-      message = ko ? '호스트에 원격 접속 비밀번호가 없습니다. 호스트의 CokacRemote 창에서 먼저 설정하세요.'
-                   : 'This host has no remote password yet. Set one in the CokacRemote window on the host first.';
+      message = ko ? '호스트에 원격 접속 비밀번호가 없습니다. 호스트의 Alpha Remote 창에서 먼저 설정하세요.'
+                   : 'This host has no remote password yet. Set one in the Alpha Remote window on the host first.';
     }
     $('authError').textContent = message;
     $('authError').hidden = !message;

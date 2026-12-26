@@ -9,7 +9,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RELEASE_SH = REPO_ROOT / "macos" / "release.sh"
 TEAM_ID = "ABCDE12345"
-DEV_ID = f"Developer ID Application: CokacRemote Test ({TEAM_ID})"
+DEV_ID = f"Developer ID Application: Alpha Remote Test ({TEAM_ID})"
 
 
 def _write_exe(path: Path, content: str) -> None:
@@ -46,9 +46,9 @@ class MacOSReleaseContractTest(unittest.TestCase):
                 #!/bin/bash
                 set -euo pipefail
                 echo "build.sh SIGN_IDENTITY=${{SIGN_IDENTITY:-}} HARDENED_RUNTIME=${{HARDENED_RUNTIME:-}}" >> "{log_file}"
-                app="$PWD/.build/CokacRemote.app"
+                app="$PWD/.build/Alpha Remote.app"
                 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Web"
-                printf 'binary' > "$app/Contents/MacOS/CokacRemote"
+                printf 'binary' > "$app/Contents/MacOS/Alpha Remote"
                 printf '<html></html>' > "$app/Contents/Resources/Web/index.html"
                 """,
             )

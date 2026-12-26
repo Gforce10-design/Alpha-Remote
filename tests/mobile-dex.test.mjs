@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createInputHarness } from './input-harness.mjs';
 import { hostOfferSDP } from '../web/codec.js';
-import { aliasFor, isMobileViewer, menuCode, shortcuts } from '../web/remote-keys.js';
+import { actionsFor, aliasFor, isMobileViewer, menuCode, shortcuts } from '../web/remote-keys.js';
 import { inputSender } from '../web/input-sender.js';
 import { shortcutChannelReady } from '../web/session.js';
 
@@ -107,4 +107,22 @@ test('a send exception still releases both modifiers and leaves the next action 
   assert.equal(input.shortcut(shortcuts[0][4]), false);
   assert.ok(input.shortcut(['Escape']));
   assert.deepEqual(events, ['MetaLeft','ShiftLeft','ShiftLeft','MetaLeft','Escape','Escape']);
+});
+
+test('Alpha Remote chooses capture and tab keys on the connected OS', () => {
+  assert.deepEqual(aliasFor({code:'Digit4'},'windows')[4], ['MetaLeft','ShiftLeft','KeyS']);
+  assert.deepEqual(aliasFor({code:'Digit4'},'linux')[4], ['ShiftLeft','PrintScreen']);
+  assert.deepEqual(aliasFor({code:'Digit4'},'macos')[4], ['MetaLeft','ShiftLeft','Digit4']);
+  for (const platform of ['macos','windows','linux']) {
+    const {input,sent} = createInputHarness();
+    assert.equal(new Set(actionsFor(platform).map(a=>a[0])).size,9);
+    for (const [alias, , , , codes] of actionsFor(platform)) {
+      assert.ok(input.shortcut(codes));
+      assert.equal(sent.at(-1).modifiers,0);
+      if (alias === 'T') assert.equal(codes[0],platform==='macos'?'MetaLeft':'ControlLeft');
+    }
+    const count = sent.length;
+    input.releaseAll();
+    assert.equal(sent.length,count);
+  }
 });

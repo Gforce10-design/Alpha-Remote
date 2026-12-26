@@ -1,0 +1,61 @@
+pkgname=alpharemote
+pkgver=1.1.0
+pkgrel=1
+pkgdesc="Pure-C11 remote desktop host for Hyprland, Omarchy & Wayland over Tailscale"
+arch=('x86_64' 'aarch64')
+url="https://github.com/kstost/cokactail"
+license=('AGPL-3.0-only')
+depends=('wayland' 'libpipewire' 'wl-clipboard' 'curl' 'openssl')
+makedepends=('cmake' 'ninja' 'gcc' 'pkgconf' 'wayland-protocols' 'python' 'nodejs')
+optdepends=(
+    'hyprland: Wayland desktop capture and input integration'
+    'libnotify: desktop notifications via notify-send'
+    'waybar: Omarchy status bar module'
+    'tailscale: Tailnet HTTPS access'
+)
+install=alpharemote.install
+options=('!debug')
+
+build() {
+    local root="${ALPHAREMOTE_SRC_DIR:-${startdir}/../../..}"
+    CFLAGS="${CFLAGS//-fexceptions/}"
+    CFLAGS="${CFLAGS//-fno-omit-frame-pointer/}"
+    CXXFLAGS="${CXXFLAGS//-fexceptions/}"
+    CXXFLAGS="${CXXFLAGS//-fno-omit-frame-pointer/}"
+    export CFLAGS CXXFLAGS
+    cmake -S "${root}/linux" -B "${srcdir}/build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DALPHAREMOTE_VERSION="${pkgver}"
+    cmake --build "${srcdir}/build"
+}
+
+check() {
+    ctest --test-dir "${srcdir}/build" --output-on-failure
+}
+
+package() {
+    local root="${ALPHAREMOTE_SRC_DIR:-${startdir}/../../..}"
+    install -Dm755 "${srcdir}/build/alpharemote" "${pkgdir}/usr/bin/alpharemote"
+    strip --strip-all -R .comment -R .note.gnu.gold-version -R .note.ABI-tag \
+        "${pkgdir}/usr/bin/alpharemote"
+    install -Dm644 "${root}/linux/packaging/alpharemote-host.service" \
+        "${pkgdir}/usr/lib/systemd/user/alpharemote-host.service"
+    install -Dm755 "${root}/linux/packaging/waybar-alpharemote.sh" \
+        "${pkgdir}/usr/share/alpharemote/waybar-alpharemote.sh"
+    install -Dm644 "${root}/linux/packaging/alpharemote.desktop" \
+        "${pkgdir}/usr/share/applications/alpharemote.desktop"
+    install -dm755 "${pkgdir}/usr/share/alpharemote/web"
+    cp -a "${root}/web/." "${pkgdir}/usr/share/alpharemote/web/"
+    python3 "${root}/scripts/minify-web.py" "${pkgdir}/usr/share/alpharemote/web"
+    install -dm755 "${pkgdir}/usr/share/icons/hicolor/scalable/apps"
+    ln -s /usr/share/alpharemote/web/icon.svg \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/alpharemote.svg"
+    install -dm755 "${pkgdir}/usr/share/icons/hicolor/180x180/apps"
+    ln -s /usr/share/alpharemote/web/icon-180.png \
+        "${pkgdir}/usr/share/icons/hicolor/180x180/apps/alpharemote.png"
+    install -dm755 "${pkgdir}/usr/share/licenses/${pkgname}"
+    install -Dm644 "${root}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    install -Dm644 "${root}/NOTICE.md" "${pkgdir}/usr/share/licenses/${pkgname}/NOTICE.md"
+    install -Dm644 "${root}/THIRD_PARTY_LICENSES.md" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_LICENSES.md"
+}

@@ -7,7 +7,7 @@ export function isMobileViewer(client) {
 
 // A prefix is a separate, unmodified key. No local screenshot chord is pressed.
 const prefixes = ['F6', 'F7', 'F8', 'F9', 'off'];
-const pref = 'cokacremote.shortcutPrefix';
+const pref = 'alpharemote.shortcutPrefix';
 export const shortcuts = [
   ['3', '전체 캡처', 'Full screen', '⌘⇧3', ['MetaLeft', 'ShiftLeft', 'Digit3']],
   ['4', '영역 캡처', 'Selection', '⌘⇧4', ['MetaLeft', 'ShiftLeft', 'Digit4']],
@@ -19,10 +19,37 @@ export const shortcuts = [
   ['W', '탭 닫기', 'Close tab', '⌘ W', ['MetaLeft', 'KeyW']],
   ['X', '작업 취소', 'Escape', 'Esc', ['Escape']],
 ];
+const desktopActions = [
+  ['A', '앱 전환', 'Switch app', 'Alt Tab', ['AltLeft', 'Tab']],
+  ['S', '검색', 'Search', 'Win S', ['MetaLeft', 'KeyS']],
+  ['K', '입력 소스', 'Input source', 'Win Space', ['MetaLeft', 'Space']],
+  ['T', '새 탭', 'New tab', 'Ctrl T', ['ControlLeft', 'KeyT']],
+  ['W', '탭 닫기', 'Close tab', 'Ctrl W', ['ControlLeft', 'KeyW']],
+  ['X', '작업 취소', 'Escape', 'Esc', ['Escape']],
+];
+const windows = [
+  ['3', '전체 캡처', 'Full screen', 'Win PrtSc', ['MetaLeft', 'PrintScreen']],
+  ['4', '영역 캡처', 'Selection', 'Win ⇧ S', ['MetaLeft', 'ShiftLeft', 'KeyS']],
+  ['5', '창 캡처', 'Window', 'Alt PrtSc', ['AltLeft', 'PrintScreen']],
+  ...desktopActions,
+];
+const linux = [
+  ['3', '캡처', 'Screenshot', 'PrtSc', ['PrintScreen']],
+  ['4', '영역 캡처', 'Selection', '⇧ PrtSc', ['ShiftLeft', 'PrintScreen']],
+  ['5', '창 캡처', 'Window', 'Alt PrtSc', ['AltLeft', 'PrintScreen']],
+  desktopActions[0],
+  ['S', '런처', 'Launcher', 'Super', ['MetaLeft']],
+  ['K', '입력 소스', 'Input source', 'Super Space', ['MetaLeft', 'Space']],
+  ...desktopActions.slice(3),
+];
+export function actionsFor(platform) {
+  return platform === 'windows' ? windows : platform === 'linux' ? linux : shortcuts;
+}
+const platformName = (platform) => ({windows: 'Windows', linux: 'Linux', macos: 'Mac'})[platform] || 'PC';
 const modifiers = [
   ['ControlLeft', '⌃ Ctrl'], ['AltLeft', '⌥ Alt'], ['ShiftLeft', '⇧ Shift'], ['MetaLeft', '⌘ Cmd'],
 ];
-const otherKeys = ['Tab', 'Space', 'Enter', 'Escape', 'Backspace', 'Delete',
+const otherKeys = ['PrintScreen', 'Tab', 'Space', 'Enter', 'Escape', 'Backspace', 'Delete',
   'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown',
   ...Array.from({ length: 12 }, (_, i) => 'F' + (i + 1)),
   ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', c => 'Key' + c),
@@ -41,11 +68,11 @@ export function menuCode(event) {
   return '';
 }
 
-export function aliasFor(event) {
+export function aliasFor(event, platform = 'macos') {
   if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.isComposing) return null;
   const code = menuCode(event);
   const alias = /^(?:Digit|Numpad)[345]$|^Key[A-Z]$/.test(code) ? code.slice(-1) : '';
-  return shortcuts.find(([key]) => key === alias) ?? null;
+  return actionsFor(platform).find(([key]) => key === alias) ?? null;
 }
 
 function node(tag, text, className) {
@@ -56,7 +83,7 @@ function node(tag, text, className) {
   return item;
 }
 
-export function installRemoteKeys({ stage, input, touchViewer, current, notify, onPrefix }) {
+export function installRemoteKeys({ stage, input, touchViewer, current, notify, onPrefix, platform = () => 'macos', transfer }) {
   const viewer = document.getElementById('viewer');
   const connection = document.getElementById('connection');
   const panel = document.getElementById('panel');
@@ -105,18 +132,20 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
   }
   function build() {
     dialog.replaceChildren();
+    const device = platform();
+    const name = platformName(device);
     const head = node('div', '', 'rkHead');
-    const title = node('strong', label('원격 Mac 단축키', 'Remote Mac shortcuts'));
+    const title = node('strong', label('원격 ' + name + ' 단축키', 'Remote ' + name + ' shortcuts'));
     title.id = 'remoteKeysTitle';
     const dismiss = node('button', '×', 'rkClose');
     dismiss.setAttribute('aria-label', label('닫기', 'Close'));
     dismiss.onclick = () => close();
     head.append(title, dismiss);
     const hint = node('p', prefix === 'off'
-      ? label('버튼을 누르면 Mac에서 실행됩니다.', 'Tap to run on the Mac.')
+      ? label('버튼을 누르면 원격 컴퓨터에서 실행됩니다.', 'Tap to run remotely.')
       : label(prefix + '를 놓고 아래 표시된 키를 누르세요.', 'Release ' + prefix + ', then press a marked key.'), 'rkHint');
     const grid = node('div', '', 'rkGrid');
-    for (const [alias, kr, en, chord, codes] of shortcuts) {
+    for (const [alias, kr, en, chord, codes] of actionsFor(device)) {
       const button = node('button');
       button.dataset.alias = alias;
       const caption = node('span', ko() ? kr : en);
@@ -125,12 +154,16 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
       button.onclick = () => run(codes);
       grid.append(button);
     }
+    if (device === 'linux') {
+      hint.textContent += label(' 캡처 조합은 데스크톱 설정에 따라 달라집니다.', ' Capture keys depend on desktop settings.');
+    }
     custom = node('details');
     const summary = node('summary', label('직접 조합', 'Custom shortcut'));
     const mods = node('div', '', 'rkMods');
     const selected = new Set();
     for (const [code, name] of modifiers) {
-      const button = node('button', name);
+      const button = node('button', device === 'macos' ? name :
+        code === 'MetaLeft' ? (device === 'windows' ? 'Win' : 'Super') : name.split(' ').pop());
       button.setAttribute('aria-pressed', 'false');
       button.onclick = () => {
         if (selected.has(code)) selected.delete(code);
@@ -142,7 +175,7 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
     const key = node('select');
     key.setAttribute('aria-label', label('키 선택', 'Key'));
     for (const code of otherKeys) key.add(new Option(code.replace(/^(Key|Digit)/, ''), code));
-    const send = node('button', label('Mac에 보내기', 'Send to Mac'));
+    const send = node('button', label('키 보내기', 'Send keys'));
     send.onclick = () => run([...selected, key.value]);
     const row = node('div', '', 'rkRow');
     row.append(key, send);
@@ -160,10 +193,29 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
       dialog.querySelector('.rkClose').focus({ preventScroll: true });
     };
     settings.append(select);
-    dialog.append(head, hint, grid, custom, settings);
+    dialog.append(head, hint, grid);
+    if (transfer) {
+      const row = node('div', '', 'rkRow rkTransfer');
+      const upload = node('button', label('파일 보내기', 'Send files'));
+      const copy = node('button', label('복사', 'Copy'));
+      const paste = node('button', label('붙여넣기', 'Paste'));
+      const apply = (action) => {
+        const session = available();
+        const valid = owner && owner === session && device === platform();
+        close();
+        if (valid) action(session);
+      };
+      const mod = device === 'macos' ? 'MetaLeft' : 'ControlLeft';
+      upload.onclick = () => apply(session => transfer.pickFiles(session));
+      copy.onclick = () => apply(() => input.keyCombo(mod, 'KeyC'));
+      paste.onclick = () => apply(() => input.keyCombo(mod, 'KeyV'));
+      row.append(upload, copy, paste);
+      dialog.append(row);
+    }
+    dialog.append(custom, settings);
     if (prefix !== 'off') {
       dialog.append(node('p', label(prefix + '를 두 번 누르면 원래 키가 전달됩니다.',
-        'Press ' + prefix + ' twice to send it to the Mac.'), 'rkFoot'));
+        'Press ' + prefix + ' twice to send the key remotely.'), 'rkFoot'));
     }
   }
   function open() {
@@ -176,9 +228,10 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
     return true;
   }
   function sync() {
+    launcher.textContent = platform() === 'macos' ? '⌘' : '⌨';
     launcher.hidden = !connection.hidden;
     if (!connection.hidden) swallowed.clear();
-    launcher.title = label('원격 Mac 단축키', 'Remote Mac shortcuts');
+    launcher.title = label('원격 컴퓨터 단축키', 'Remote shortcuts');
     launcher.setAttribute('aria-label', launcher.title);
     if (owner && owner !== available()) close(false);
   }
@@ -211,7 +264,7 @@ export function installRemoteKeys({ stage, input, touchViewer, current, notify, 
         event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || prefix === 'off') return;
     if (dialog.open) {
       if (custom.open || event.target.tagName === 'SELECT') return;
-      const match = aliasFor(event);
+      const match = aliasFor(event, platform());
       if (!match && code !== prefix) return;
       consume(event);
       swallowed.add(code);

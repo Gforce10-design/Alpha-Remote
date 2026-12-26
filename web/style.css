@@ -2190,3 +2190,9 @@ body.external-pointer #remoteKeysButton.floatingKeys:hover { opacity: 1; }
   #toolbar #remoteKeysButton { min-width: 36px; padding: 0; }
   #remoteKeysButton.floatingKeys { left: max(4px, calc(50% - 147px)); }
 }
+
+#remoteKeys .rkTransfer { margin: 10px 0; }
+#remoteKeys .rkTransfer button { background: #253952; min-width: 0; padding-inline: 7px; }
+#remoteKeys .rkTransfer button:first-child { background: #1b549e; }
+.rkGrid button small { max-width: calc(100% - 16px); overflow-wrap: anywhere; }
+@media(max-width: 420px) { .rkGrid button small { font-size: 10px; } }

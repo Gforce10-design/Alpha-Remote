@@ -15,15 +15,15 @@ def bundleViewer = tasks.register('bundleViewer', Sync) {
 }
 
 android {
-    namespace 'kr.local.cokacviewer'
+    namespace 'kr.local.alpharemote'
     compileSdk 36
     defaultConfig {
-        applicationId 'kr.local.cokacviewer'
+        applicationId 'kr.local.alpharemote'
         minSdk 28
         targetSdk 36
-        testInstrumentationRunner 'kr.local.cokacviewer.MobileTest'
-        versionCode 1
-        versionName '1.0.0'
+        testInstrumentationRunner 'kr.local.alpharemote.MobileTest'
+        versionCode 2
+        versionName '1.1.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -50,5 +50,6 @@ def localPeer = tasks.register('localPeer', Copy) {
 tasks.matching { it.name == 'preLocalAndroidTestBuild' }.configureEach { dependsOn(localPeer) }
 dependencies {
     implementation 'androidx.activity:activity:1.12.4'
+    implementation 'androidx.webkit:webkit:1.12.1'
     testImplementation 'junit:junit:4.13.2'
 }

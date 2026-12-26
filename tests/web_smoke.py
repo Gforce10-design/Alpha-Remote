@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Headless Chromium runtime smoke test for CokacRemote's minified web UI.
+"""Headless Chromium runtime smoke test for Alpha Remote's minified web UI.
 
 Zero third-party Python dependencies. Stages and minifies web/ into a temp
 directory using scripts/minify-web.py, serves it on 127.0.0.1:0 with mock
@@ -171,7 +171,7 @@ def main() -> int:
             cdp.call("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": 400, "y": 300, "deltaX": 0, "deltaY": -60}, session_id=session_id)
 
             # Regression: corrupted localStorage prefs, update-panel null refresh, and display-gone stale prefs
-            cdp.evaluate("localStorage.setItem('cokacremote.display.disp-1', '{bad-json')", session_id)
+            cdp.evaluate("localStorage.setItem('alpharemote.display.disp-1', '{bad-json')", session_id)
             status_state["displays"] = [
                 {
                     "id": "disp-1",

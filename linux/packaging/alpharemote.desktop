@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=AlphaRemote
+Comment=Zero-client remote desktop over Tailscale
+Exec=/usr/bin/alpharemote panel
+Icon=alpharemote
+Terminal=false
+Categories=Network;RemoteAccess;

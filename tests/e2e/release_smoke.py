@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Cross-platform pre-release E2E smoke gate for CokacRemote.
+"""Cross-platform pre-release E2E smoke gate for Alpha Remote.
 
-Verifies release-blocking invariants against a running CokacRemote host
+Verifies release-blocking invariants against a running Alpha Remote host
 using Headless Chrome over CDP (zero third-party Python dependencies):
 
   1. Page & Assets  - 0 JS console.error / pageerror and 0 HTTP >= 400 responses
@@ -104,10 +104,10 @@ def _read_local_key() -> str | None:
         candidates.append(Path(override).parent / "local.key")
     system = platform.system()
     if system == "Darwin":
-        candidates.append(Path.home() / "Library/Application Support/CokacRemote/local.key")
+        candidates.append(Path.home() / "Library/Application Support/Alpha Remote/local.key")
     elif system == "Windows":
         prog_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
-        candidates.append(Path(prog_data) / "CokacRemote" / "local.key")
+        candidates.append(Path(prog_data) / "Alpha Remote" / "local.key")
     else:
         xdg = os.environ.get("XDG_CONFIG_HOME")
         base = Path(xdg) if xdg else (Path.home() / ".config")
@@ -130,7 +130,7 @@ def _http_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = N
     if is_loopback_url(url):
         local_key = _read_local_key()
         if local_key:
-            headers["X-CokacRemote-Local"] = local_key
+            headers["X-Alpha Remote-Local"] = local_key
     if origin:
         headers["Origin"] = origin
     if body is not None:
@@ -601,7 +601,7 @@ def run_cli_smoke(args: argparse.Namespace) -> CheckResult:
 
 def print_summary(url: str, results: list[CheckResult], elapsed_s: float, expected_checks: int) -> None:
     print()
-    print(f"CokacRemote Pre-Release E2E Smoke Gate ({url}) [{elapsed_s:.2f}s]")
+    print(f"Alpha Remote Pre-Release E2E Smoke Gate ({url}) [{elapsed_s:.2f}s]")
     print("-" * 92)
     print(f"{'CHECK':<22} {'STATUS':<8} DETAILS")
     print("-" * 92)
@@ -620,7 +620,7 @@ def print_summary(url: str, results: list[CheckResult], elapsed_s: float, expect
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="CokacRemote pre-release E2E smoke gate")
+    parser = argparse.ArgumentParser(description="Alpha Remote pre-release E2E smoke gate")
     parser.add_argument("--url", required=True, help="Viewer URL (e.g. http://127.0.0.1:17581 or https://<host>.ts.net:7443)")
     parser.add_argument("--skip-audio-tone", action="store_true", help="Skip playing the 440Hz tone (e.g. remote host without audio playback)")
     parser.add_argument("--clipboard", action="store_true", help="Run optional Check 7 (/api/clipboard roundtrip and preservation; mutates host clipboard)")
