@@ -87,6 +87,30 @@ void assertScanKey(Input& input, RecordedSink& sink, std::string_view code, WORD
     CHECK(sink.events[1].ki.dwFlags == (baseFlags | KEYEVENTF_KEYUP));
 }
 
+// F8 followed by 4 in the mobile viewer and the on-screen selection button
+// must be indistinguishable from a Win+Shift+S chord at the Windows sink.
+void testMobileSelectionShortcut() {
+    RecordedSink sink;
+    Input input(RECT{0, 0, 1920, 1080}, &RecordedSink::callback, &sink);
+    const char* codes[] = {"MetaLeft","ShiftLeft","KeyS","KeyS","ShiftLeft","MetaLeft"};
+    const uint8_t mods[] = {8,9,9,9,8,0};
+    const WORD scans[] = {0x5B,0x2A,0x1F,0x1F,0x2A,0x5B};
+    for (size_t i = 0; i < 6; ++i) {
+        const auto frame = makeBinaryKey(i < 3, codes[i], mods[i]);
+        input.receiveBinary(frame.data(), frame.size());
+    }
+    CHECK(sink.events.size() == 6);
+    for (size_t i = 0; i < 6; ++i) {
+        const auto& event = sink.events[i];
+        CHECK(event.type == INPUT_KEYBOARD);
+        CHECK(event.ki.wScan == scans[i]);
+        CHECK(bool(event.ki.dwFlags & KEYEVENTF_KEYUP) == (i >= 3));
+        CHECK(bool(event.ki.dwFlags & KEYEVENTF_EXTENDEDKEY) == (i == 0 || i == 5));
+    }
+    input.release();
+    CHECK(sink.events.size() == 6);
+}
+
 void testScanCodeMapping() {
     RecordedSink sink;
     Input input(RECT{0, 0, 1920, 1080}, &RecordedSink::callback, &sink);
@@ -781,13 +805,17 @@ void testMagnify() {
 } // namespace
 
 int main(int argc, char** argv) {
+    const bool sinkOnly = argc == 2 && std::strcmp(argv[1], "--recorded-only") == 0;
+    testMobileSelectionShortcut();
     testScanCodeMapping();
     testHeldKeysRepeatReleaseAndMalformed();
     testMouseButtonsAndXButtons();
-    testLayoutTranslationMatrix();
+    if (!sinkOnly) testLayoutTranslationMatrix();
     testFractionalWheelAndClose();
     testMagnify();
-    if (argc > 1 && std::strcmp(argv[1], "--live") == 0) {
+    if (sinkOnly) {
+        std::printf("PASS recorded input only (%d checks, keyboard layouts excluded)\n", g_checks);
+    } else if (argc > 1 && std::strcmp(argv[1], "--live") == 0) {
         testLiveSendInput();
         std::printf("PASS test_input + --live (%d checks)\n", g_checks);
     } else {

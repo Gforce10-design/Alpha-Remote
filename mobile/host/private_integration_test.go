@@ -1,0 +1,232 @@
+//go:build integration
+
+package main
+
+// This test uses the official local Tailscale test control server, two disposable
+// in-memory peers and an ephemeral TLS certificate. It does not join a real
+// tailnet, change the machine trust store or access a screen or keyboard.
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/binary"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"github.com/pion/webrtc/v4"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"tailscale.com/ipn/ipnlocal"
+	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/ipn/store/mem"
+	"tailscale.com/tailcfg"
+	"tailscale.com/tsnet"
+	"tailscale.com/tstest/integration"
+	"tailscale.com/tstest/integration/testcontrol"
+	"testing"
+	"time"
+)
+
+func TestPrivateNetworkRoundTrip(t *testing.T) {
+	t.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
+	t.Setenv("TS_LOGS_DIR", t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
+	defer cancel()
+	stopOn := func(err error, step string) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("stage %s failed (%T)", step, err)
+		}
+	}
+	mock := &testcontrol.Server{
+		DERPMap:   integration.RunDERPAndSTUN(t, discard, "127.0.0.1"),
+		DNSConfig: &tailcfg.DNSConfig{Proxied: true}, MagicDNSDomain: "test-remote.ts.net",
+		AllOnline: true, AllNodesSameUser: true, Logf: discard,
+	}
+	mock.HTTPTestServer = httptest.NewServer(mock)
+	t.Cleanup(mock.HTTPTestServer.Close)
+	node := func(label string) (*tsnet.Server, *ipnstate.Status) {
+		t.Helper()
+		n := &tsnet.Server{Dir: t.TempDir(), Hostname: label, ControlURL: mock.HTTPTestServer.URL, Store: new(mem.Store), Ephemeral: true, Logf: discard, UserLogf: discard}
+		t.Cleanup(func() { n.Close() })
+		s, err := n.Up(ctx)
+		stopOn(err, "start-test-node")
+		if s.Self == nil || len(s.CertDomains) == 0 || s.CurrentTailnet == nil || !s.CurrentTailnet.MagicDNSEnabled {
+			t.Fatal("test topology is incomplete")
+		}
+		return n, s
+	}
+	sender, state := node("alpha-android")
+	receiver, rec := node("alpha-viewer")
+	if state.Self.UserID != rec.Self.UserID {
+		t.Fatal("unexpected test user")
+	}
+	ip, _ := sender.TailscaleIPs()
+	rip, _ := receiver.TailscaleIPs()
+	hostname := strings.TrimSuffix(state.Self.DNSName, ".")
+	t.Log("CHECK two isolated test nodes up")
+	// The server gets a test-only leaf from the documented test hook. The client
+	// validates both its chain and DNS name with a local, in-memory trust pool.
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	stopOn(err, "fixture-key")
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{hostname}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, pub, priv)
+	stopOn(err, "fixture-cert")
+	cert, err = x509.ParseCertificate(der)
+	stopOn(err, "read-fixture-cert")
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	pk, err := x509.MarshalPKCS8PrivateKey(priv)
+	stopOn(err, "fixture-pem")
+	tsnet.TestHooks.LocalBackend(sender).ForTest().ConfigureCerts(func(name string) (*ipnlocal.TLSCertKeyPair, error) {
+		if name != hostname {
+			return nil, fmt.Errorf("unrecognized fixture name")
+		}
+		return &ipnlocal.TLSCertKeyPair{
+			CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+			KeyPEM:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk}),
+		}, nil
+	})
+	secret := []byte(randomID())
+	defer clear(secret)
+	h, err := newHost(sender, state, "android", secret, 1280, 720, true)
+	stopOn(err, "start-production-host")
+	defer h.close()
+	endpoint := "https://" + h.authority
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if addr != h.authority {
+				return nil, fmt.Errorf("unexpected destination")
+			}
+			return receiver.Dial(ctx, "tcp", net.JoinHostPort(ip.String(), "7443"))
+		}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
+	var login struct {
+		Session      string
+		LoginSeconds int
+	}
+	send := func(method, path string, body []byte, status int, dst any) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, endpoint+path, bytes.NewReader(body))
+		stopOn(err, "build-request")
+		req.Header.Set("Origin", endpoint)
+		req.Header.Set("X-AlphaRemote-Login-Seconds", "900")
+		if login.Session != "" {
+			req.Header.Set("X-CokacRemote-Session", login.Session)
+		}
+		resp, err := client.Do(req)
+		stopOn(err, "private-https")
+		defer resp.Body.Close()
+		if resp.StatusCode != status {
+			t.Fatalf("unexpected HTTP %d for %s", resp.StatusCode, method)
+		}
+		if resp.TLS == nil || len(resp.TLS.VerifiedChains) == 0 {
+			t.Fatal("TLS not verified")
+		}
+		if dst != nil {
+			stopOn(json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(dst), "json")
+		}
+	}
+	var advert struct {
+		Service, Platform string
+		Ready             bool
+	}
+	send("GET", "/api/device", nil, 200, &advert)
+	if advert.Platform != "android" || advert.Service != "alpharemote" || !advert.Ready {
+		t.Fatal("incorrect host report")
+	}
+	send("GET", "/api/status", nil, 401, nil)
+	send("POST", "/api/auth/password", secret, 200, &login)
+	if login.LoginSeconds != 900 || len(login.Session) != 64 {
+		t.Fatal("failed user login")
+	}
+	send("GET", "/api/status", nil, 200, nil)
+	t.Log("CHECK production mobile API and TLS, same owner, 15 minute login")
+	pc, err := receiver.ListenPacket("udp4", net.JoinHostPort(rip.String(), "0"))
+	stopOn(err, "receiver-udp")
+	defer pc.Close()
+	cfg := webrtc.SettingEngine{}
+	mux := webrtc.NewICEUDPMux(nil, pc)
+	defer mux.Close()
+	cfg.SetICEUDPMux(mux)
+	cfg.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	a := webrtc.NewAPI(webrtc.WithSettingEngine(cfg))
+	session, err := a.NewPeerConnection(webrtc.Configuration{})
+	stopOn(err, "peer")
+	defer session.Close()
+	seen := make(chan bool, 1)
+	session.OnTrack(func(track *webrtc.TrackRemote, recv *webrtc.RTPReceiver) {
+		_, _, e := track.ReadRTP()
+		select {
+		case seen <- e == nil && strings.EqualFold(track.Codec().MimeType, "video/H264"):
+		default:
+		}
+	})
+	channel, err := session.CreateDataChannel("input", nil)
+	stopOn(err, "input")
+	_, err = session.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly})
+	stopOn(err, "receive")
+	offer, err := session.CreateOffer(nil)
+	stopOn(err, "offer")
+	stopOn(session.SetLocalDescription(offer), "local-sdp")
+	data, _ := json.Marshal(map[string]string{"sdp": offer.SDP})
+	var answer struct{ SDP string }
+	send("POST", "/api/offer", data, 200, &answer)
+	if !strings.Contains(answer.SDP, " "+ip.String()+" ") {
+		t.Fatal("private UDP candidate missing")
+	}
+	stopOn(session.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer.SDP}), "remote-sdp")
+	until := time.Now().Add(12 * time.Second)
+	for channel.ReadyState() != webrtc.DataChannelStateOpen && time.Now().Before(until) {
+		time.Sleep(30 * time.Millisecond)
+	}
+	if channel.ReadyState() != webrtc.DataChannelStateOpen {
+		t.Fatalf("no SCTP channel (%s)", session.ConnectionState().String())
+	}
+	for range 5 {
+		h.sendVideo([]byte{0, 0, 0, 1, 0x65, 0x88, 0x80, 0x13, 0x02}, true)
+		time.Sleep(30 * time.Millisecond)
+	}
+	select {
+	case success := <-seen:
+		if !success {
+			t.Fatal("bad RTP")
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("H264 timed out")
+	}
+	for _, tag := range []byte{2, 3} {
+		touch := make([]byte, 11)
+		touch[0] = tag
+		binary.LittleEndian.PutUint16(touch[3:], 32768)
+		binary.LittleEndian.PutUint16(touch[5:], 16384)
+		stopOn(channel.Send(touch), "tap")
+	}
+	events := []action{}
+	for i := 0; i < 150 && len(events) < 2; i++ {
+		time.Sleep(20 * time.Millisecond)
+		if s := h.take(); s != "" {
+			var batch []action
+			stopOn(json.Unmarshal([]byte(s), &batch), "parse-event")
+			events = append(events, batch...)
+		}
+	}
+	if len(events) != 2 || events[0].Kind != "down" || events[1].Kind != "up" || events[0].X < .49 || events[0].X > .51 || events[1].Y < .24 || events[1].Y > .26 {
+		t.Fatal("tap coordinates not received")
+	}
+	t.Log("CHECK WebRTC via private UDP: H264 packet and return tap at 50%,25%")
+	send("POST", "/api/auth/logout", nil, 200, nil)
+	if h.current() != nil {
+		t.Fatal("connection survived logout")
+	}
+	send("GET", "/api/status", nil, 401, nil)
+	t.Log("CHECK teardown")
+}

@@ -1,10 +1,13 @@
 package kr.local.alpharemote;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.app.Instrumentation;
 import android.content.Intent;
+import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,6 +27,11 @@ import java.util.concurrent.TimeUnit;
 public final class MobileTest extends Instrumentation {
     private static final String ORIGIN = "https://mobile.test/";
     private boolean shareSetup;
+    private boolean external;
+    private boolean realTime;
+    private Display second;
+    private String externalMetrics;
+    private String platform = "macos";
     private WebView web;
     private static String read(InputStream input) throws Exception {
         try (InputStream in = input; ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
@@ -62,6 +70,12 @@ public final class MobileTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         shareSetup = args != null && "yes".equals(args.getString("checkShareSetup"));
+        external = args != null && "yes".equals(args.getString("secondaryDisplay"));
+        realTime = args != null && "yes".equals(args.getString("fiveMinutes"));
+        if (args != null) {
+            String choice = args.getString("targetPlatform", "macos");
+            if ("windows".equals(choice) || "linux".equals(choice)) platform = choice;
+        }
         start();
     }
     @Override public void onStart() {
@@ -78,13 +92,82 @@ public final class MobileTest extends Instrumentation {
             return;
         }
         try {
-            exercise();
-            result.putString("mobile", "PASS - devices, login duration, video, F8+4, touch shortcut, resize, focus, background/resume, close and reopen");
+            if (realTime) {
+                result.putString("mobile", checkRealTime());
+            } else if (external) {
+                checkExternalDisplay();
+                result.putString("mobile", "PASS - " + platform + " " + externalMetrics + " F8+4, touch shortcut and same video session");
+            } else {
+                exercise();
+                result.putString("mobile", "PASS - " + platform + " devices, login duration, video, F8+4, touch shortcut, resize, focus, background/resume, close and reopen");
+            }
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             result.putString("mobile", "FAIL - " + failure.getClass().getSimpleName() + " " + failure.getMessage());
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+    private void suspendViewer(Activity activity, long milliseconds) throws Exception {
+        ActivityMonitor monitor = addMonitor(ShareActivity.class.getName(), null, false);
+        runOnMainSync(() -> activity.startActivity(new Intent(activity, ShareActivity.class)));
+        Activity other = waitForMonitorWithTimeout(monitor, 7000);
+        removeMonitor(monitor);
+        if (other==null) throw new AssertionError("cover activity missing");
+        SystemClock.sleep(milliseconds);
+        runOnMainSync(() -> {
+            if (((MainActivity)activity).getLifecycle().getCurrentState() != androidx.lifecycle.Lifecycle.State.CREATED)
+                throw new AssertionError("viewer did not stop");
+            if (ScreenShareService.running || ScreenShareService.controlling)
+                throw new AssertionError("sharing must be opt-in");
+            other.finish();
+        });
+    }
+    private String checkRealTime() throws Exception {
+        Activity a = openFixture();
+        try {
+            js("document.getElementById('loginSeconds').value='300';" +
+               "document.getElementById('authToken').value='synthetic-only';" +
+               "document.getElementById('authSubmit').click()");
+            check("real clock session", "testPeer.opened && testPeer.seconds===300 && testPeer.logins===1 && document.getElementById('screen').currentTime>0");
+            long start = SystemClock.elapsedRealtime();
+            js("window.resumed=false;window.addEventListener('alpha-resumed',()=>{window.resumed=true})");
+            suspendViewer(a,132000);
+            check("return before deadline","window.resumed && testPeer.logins===1 && testPeer.signedIn && document.getElementById('connection').hidden");
+            check("video after 2 minutes","!document.getElementById('screen').paused && document.getElementById('screen').currentTime>0");
+            long resume = (SystemClock.elapsedRealtime()-start)/1000;
+            Bundle notice = new Bundle();
+            notice.putString("stage", "resumed after " + resume + " seconds");
+            sendStatus(7,notice);
+            suspendViewer(a,Math.max(2000L,305000L-(SystemClock.elapsedRealtime()-start)));
+            check("expiry with empty field", "!document.getElementById('authForm').hidden && document.getElementById('authToken').value==='' && !window.testPeer.signedIn");
+            long expired = (SystemClock.elapsedRealtime()-start)/1000;
+            return "PASS - real clock, resume at "+resume+"s, login required at "+expired+"s";
+        } finally {
+            runOnMainSync(a::finish);
+        }
+    }
+
+    // Run on a dedicated secondary emulator monitor. No mirroring, screen
+    // recording or changes to device permissions are used in this fixture.
+    private void checkExternalDisplay() throws Exception {
+        DisplayManager dm = getTargetContext().getSystemService(DisplayManager.class);
+        for (Display d : dm.getDisplays()) {
+            if (d.getDisplayId() != Display.DEFAULT_DISPLAY && d.getName().startsWith("Emulator")
+                    && d.getMode().getPhysicalWidth()==1920 && d.getMode().getPhysicalHeight()==1080) {
+                second = d;
+                break;
+            }
+        }
+        if (second == null) throw new AssertionError("missing 1920x1080 external emulator monitor");
+        exercise();
+    }
+
+    private void sendTestKey(int keyCode) {
+        if (second == null) { sendKeyDownUpSync(keyCode); return; }
+        runOnMainSync(() -> {
+            web.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,keyCode));
+            web.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,keyCode));
+        });
     }
     // Explicitly requested on a disposable emulator. Stop before signing in,
     // registering a device, requesting projection or asking for accessibility.
@@ -116,9 +199,15 @@ public final class MobileTest extends Instrumentation {
         }
     }
     private Activity openFixture() throws Exception {
-        Activity activity = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        String peer = read(getContext().getAssets().open("mobile-peer.js"));
+        Intent start = new Intent(getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity activity = second == null ? startActivitySync(start) : startActivitySync(
+            start.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
+            ActivityOptions.makeBasic().setLaunchDisplayId(second.getDisplayId()).toBundle());
+        if (second != null && activity.getWindow().getDecorView().getDisplay().getDisplayId() != second.getDisplayId())
+            throw new AssertionError("incorrect display");
+        String peer = read(getContext().getAssets().open("mobile-peer.js"))
+            .replace("platform: 'macos'", "platform: '" + platform + "'")
+            .replace("location.search.includes('login')", "true");
         ViewerClient assets = new ViewerClient(activity.getAssets(), URI.create(ORIGIN), () -> {});
         String html = read(activity.getAssets().open("web/index.html"))
             .replace("<head>", "<head><script>" + peer + "</script>");
@@ -138,7 +227,7 @@ public final class MobileTest extends Instrumentation {
             web = find(activity.getWindow().getDecorView());
             web.setWebViewClient(new WebViewClient() {
                 @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                    if (ORIGIN.equals(request.getUrl().toString()) || (ORIGIN + "?login").equals(request.getUrl().toString())) {
+                    if (request.isForMainFrame() && "mobile.test".equals(request.getUrl().getHost())) {
                         return new WebResourceResponse("text/html", "UTF-8",
                             new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
                     }
@@ -154,7 +243,7 @@ public final class MobileTest extends Instrumentation {
     }
     private void exercise() throws Exception {
         Activity activity = openFixture();
-        sendKeyDownUpSync(KeyEvent.KEYCODE_F8);
+        sendTestKey(KeyEvent.KEYCODE_F8);
         check("local only", "testPeer.offers===0 && document.getElementById('remoteKeysButton').hidden && !document.querySelector('#remoteKeys[open]')");
         js("document.getElementById('loginSeconds').value='900';" +
             "document.getElementById('authToken').value='synthetic-only';" +
@@ -162,13 +251,38 @@ public final class MobileTest extends Instrumentation {
         check("webrtc", "window.testPeer?.opened && document.querySelector('#connection').hidden && document.querySelector('#screen').currentTime>0");
         check("selected duration", "testPeer.seconds===900 && testPeer.logins===1");
         js("document.getElementById('stage').focus()");
-        sendKeyDownUpSync(KeyEvent.KEYCODE_F8);
+        sendTestKey(KeyEvent.KEYCODE_F8);
         check("prefix", "document.querySelector('#remoteKeys[open]')");
-        sendKeyDownUpSync(KeyEvent.KEYCODE_4);
-        check("capture", "testPeer.keys.length===6 && testPeer.keys[2].join()==='5,9,Digit4' && testPeer.keys[5].join()==='6,0,MetaLeft'");
+        sendTestKey(KeyEvent.KEYCODE_4);
+        String selection = switch (platform) {
+            case "windows" -> "5,8,MetaLeft|5,9,ShiftLeft|5,9,KeyS|6,9,KeyS|6,8,ShiftLeft|6,0,MetaLeft";
+            case "linux" -> "5,1,ShiftLeft|5,1,PrintScreen|6,1,PrintScreen|6,0,ShiftLeft";
+            default -> "5,8,MetaLeft|5,9,ShiftLeft|5,9,Digit4|6,9,Digit4|6,8,ShiftLeft|6,0,MetaLeft";
+        };
+        check("capture", "testPeer.keys.join('|')==='" + selection + "'");
         js("document.getElementById('remoteKeysButton').click();document.querySelector('[data-alias=\"5\"]').click()");
-        check("button", "testPeer.keys.length===12 && testPeer.keys[8].join()==='5,9,Digit5'");
+        String button = "macos".equals(platform)
+            ? "5,8,MetaLeft|5,9,ShiftLeft|5,9,Digit5|6,9,Digit5|6,8,ShiftLeft|6,0,MetaLeft"
+            : "5,4,AltLeft|5,4,PrintScreen|6,4,PrintScreen|6,0,AltLeft";
+        String sequence = "testPeer.keys.join('|')==='" + selection + "|" + button + "'";
+        check("button", sequence);
         int before = Integer.parseInt(js("innerWidth"));
+        if (second != null) {
+            check("external window", "innerWidth>=1500 && devicePixelRatio===1");
+            String initial = js("innerWidth+'x'+innerHeight");
+            Bundle notice = new Bundle();
+            notice.putString("fixture","ready-to-resize");
+            sendStatus(7,notice);
+            check("external resize", "innerWidth>=1100 && innerWidth<=1400 && testPeer.offers===1");
+            externalMetrics = "second monitor " + initial + " to " + js("innerWidth+'x'+innerHeight");
+            js("document.getElementById('displayButton').click()");
+            check("window dimensions", "document.querySelector('.alphaViewHeading .rowMeta').textContent.includes(innerWidth+' × '+innerHeight)");
+            js("document.querySelector('[data-view=fill]').click();document.querySelector('.alphaViewDone').click()");
+            check("video", "testPeer.offers===1 && document.querySelector('#screen').currentTime>1 && !document.querySelector('#screen').paused");
+            runOnMainSync(activity::finish);
+            waitForIdleSync();
+            return;
+        }
         runOnMainSync(() -> {
             ViewGroup.LayoutParams size = web.getLayoutParams();
             size.width = 2 * web.getWidth() / 3;
@@ -182,29 +296,17 @@ public final class MobileTest extends Instrumentation {
         });
         check("restore", "innerWidth === " + before);
         js("document.getElementById('stage').focus()");
-        sendKeyDownUpSync(KeyEvent.KEYCODE_F8);
+        sendTestKey(KeyEvent.KEYCODE_F8);
         check("reopen", "document.querySelector('#remoteKeys[open]')");
         runOnMainSync(() -> activity.onWindowFocusChanged(false));
-        check("blur", "!document.querySelector('#remoteKeys[open]') && testPeer.keys.length===12");
+        check("blur", "!document.querySelector('#remoteKeys[open]') && " + sequence);
         check("continuity", "testPeer.offers===1 && document.getElementById('screen').currentTime>1");
         js("document.getElementById('displayButton').click()");
         check("local view first", "document.querySelector('.alphaLocalZoom') && !document.querySelector('.alphaHostModes').open");
         js("document.querySelector('[data-view=fill]').click();document.querySelector('.alphaViewDone').click()");
         check("view only", "testPeer.offers===1 && !document.querySelector('#panel').open");
         js("window.resumed=false;window.addEventListener('alpha-resumed',()=>{window.resumed=true})");
-        ActivityMonitor monitor = addMonitor(ShareActivity.class.getName(), null, false);
-        runOnMainSync(() -> activity.startActivity(new Intent(activity, ShareActivity.class)));
-        Activity other = waitForMonitorWithTimeout(monitor, 7000);
-        removeMonitor(monitor);
-        if (other==null) throw new AssertionError("share screen not opened");
-        SystemClock.sleep(1200);
-        runOnMainSync(() -> {
-            if (((MainActivity)activity).getLifecycle().getCurrentState() != androidx.lifecycle.Lifecycle.State.CREATED)
-                throw new AssertionError("viewer did not stop");
-            if (ScreenShareService.running || ScreenShareService.controlling)
-                throw new AssertionError("sharing must be opt-in");
-            other.finish();
-        });
+        suspendViewer(activity,1200);
         check("resume", "window.resumed && testPeer.logins===1 && testPeer.signedIn && document.querySelector('#connection').hidden");
         check("video after resume", "document.querySelector('#screen').currentTime>0 && !document.querySelector('#screen').paused");
         runOnMainSync(activity::finish);
