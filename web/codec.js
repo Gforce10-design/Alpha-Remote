@@ -1,3 +1,18 @@
+// Adapted from kstost/cokactail-viewer, StreamMonitor.swift (AGPL-3.0).
+// As on the Mac viewer, decline video playout-delay on mobile WebKit so a
+// jitter target reset cannot put a zero timestamp behind an older frame.
+// Change only the outgoing copy, never the peer's localDescription.
+export function hostOfferSDP(sdp, client = navigator) {
+  const ua = client.userAgent || '';
+  const appleTouch = /iPhone|iPad|iPod/i.test(ua) ||
+    (/Mac/i.test(client.platform) && client.maxTouchPoints > 1);
+  if (!appleTouch || !/AppleWebKit\//.test(ua)) return sdp;
+  const delay = /^a=extmap:\d+(?:\/[a-z]+)?[ \t]+http:\/\/www\.webrtc\.org\/experiments\/rtp-hdrext\/playout-delay(?:[ \t][^\r\n]*)?(?:\r?\n|$)/gim;
+  return sdp.split(/(?=^m=)/m).map((section) =>
+    section.startsWith('m=video ') ? section.replace(delay, '') : section
+  ).join('');
+}
+
 // H.264 level limits, in macroblocks per frame and macroblocks per second.
 const levels = [
   [0x1f, 3600, 108000], [0x20, 5120, 216000], [0x28, 8192, 245760],

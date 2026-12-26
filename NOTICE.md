@@ -1,5 +1,18 @@
 # Notice
 
+## Cokac Mobile modifications, 26 December 2026
+
+This local fork is based on kstost/cokactail c3b677f (CokacRemote 1.4.10).
+It adds a resizable Android viewer, alternate remote shortcuts, a local practice
+screen, WebKit playback handling and tests. The mobile WebKit SDP adjustment
+in web/codec.js adapts StreamMonitor.swift from kstost/cokactail-viewer
+2adb4be under AGPL-3.0. The Mac host, WebRTC transport and the separate Mac
+viewer's physical key routing retain their original roles.
+
+This build offers its exact source archive at /source.zip on the host and
+through the Android start screen. The repository references below describe
+the upstream projects.
+
 ## Origin
 
 CokacRemote is a modified version of **TailRemote**
@@ -52,7 +65,7 @@ The full license text is in [LICENSE](LICENSE). Notices for third-party code are
 
 ## Source code
 
-The complete corresponding source of this version is this repository:
+The base version came from:
 <https://github.com/kstost/cokactail>.
 
 The optional macOS viewer app, CokacRemote Viewer, is a separate program with its
@@ -61,5 +74,4 @@ own repository and the same license: <https://github.com/kstost/cokactail-viewer
 Section 13 of the license applies to this program: if you run a modified version
 and let others interact with it over a network, you must offer those users the
 corresponding source of your version. The connection screen of the web viewer
-carries a "Source code" link for that purpose (`web/index.html`). If you modify
-CokacRemote, point that link at the source of your own version.
+carries a "Source code" link for that purpose (`web/index.html`). The archive is built by scripts/source-archive.py.

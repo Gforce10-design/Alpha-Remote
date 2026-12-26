@@ -15,6 +15,9 @@ for arg in "$@"; do
             ;;
     esac
 done
+if ! xcrun --show-sdk-version >/dev/null 2>&1; then
+    export SDKROOT="$(xcodebuild -version -sdk macosx Path)"
+fi
 sdk_version=$(xcrun --show-sdk-version)
 arch=${ARCH:-$(uname -m)}
 build_flags=(
@@ -90,6 +93,7 @@ if [[ "$configuration" == "release" ]]; then
     python3 ../scripts/minify-web.py "$app/Contents/Resources/Web"
     strip -N "$app/Contents/MacOS/CokacRemote"
 fi
+python3 ../scripts/source-archive.py "$app/Contents/Resources/Web/source.zip"
 
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
     identity=$SIGN_IDENTITY

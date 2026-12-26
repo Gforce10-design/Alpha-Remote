@@ -8,3 +8,11 @@ __pycache__/
 dist/
 tailrtc/.deps/
 scripts/signing.env
+android/.gradle/
+android/.idea/
+android/local.properties
+android/**/build/
+android/build/
+android/*.iml
+android/*.keystore
+android/*.jks

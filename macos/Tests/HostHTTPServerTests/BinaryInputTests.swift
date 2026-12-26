@@ -4,6 +4,28 @@ import XCTest
 @testable import CokacRemote
 
 final class BinaryInputTests: XCTestCase {
+    @MainActor
+    func testMobileScreenshotChords() {
+        // Sink events here instead of sending any real key to this Mac.
+        for (digit, virtualKey) in [("Digit3", Int64(20)), ("Digit4", 21), ("Digit5", 23)] {
+            var events = [CGEvent]()
+            let session = PlatformInputSession(bounds: .zero) { events.append($0) }
+            for (down, mods, code) in [(true, UInt8(8), "MetaLeft"), (true, 9, "ShiftLeft"),
+                                       (true, 9, digit), (false, 9, digit),
+                                       (false, 8, "ShiftLeft"), (false, 0, "MetaLeft")] {
+                session.handle(Self.makeKeyFrame(down: down, mods: mods, code: code))
+            }
+            session.releaseHeld()
+            XCTAssertEqual(events.map { $0.type },
+                [.flagsChanged, .flagsChanged, .keyDown, .keyUp, .flagsChanged, .flagsChanged])
+            XCTAssertEqual(events.map { $0.getIntegerValueField(.keyboardEventKeycode) },
+                [55, 56, virtualKey, virtualKey, 56, 55])
+            let flags: CGEventFlags = [.maskCommand, .maskShift]
+            XCTAssertEqual(events.map { $0.flags.intersection(flags) },
+                [.maskCommand, flags, flags, flags, .maskCommand, []])
+        }
+    }
+
     func testDecodeMouseMove() {
         // type=0x01, mods=0x05 (Shift|Alt), x=0x8000 (32768), y=0xFFFF (65535), seq=0x01020304
         let bytes: [UInt8] = [

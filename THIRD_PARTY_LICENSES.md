@@ -2,13 +2,21 @@
 
 CokacRemote is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [LICENSE](LICENSE)).
 
-CokacRemote is a modified version of TailRemote (https://github.com/LewisOrton/tailremote) by Lewis Orton and the TailRemote contributors, modified starting 19 December 2026. See [NOTICE.md](NOTICE.md). The corresponding source is at https://github.com/kstost/cokactail.
+CokacRemote is a modified version of TailRemote (https://github.com/LewisOrton/tailremote) by Lewis Orton and the TailRemote contributors, modified starting 19 December 2026. See [NOTICE.md](NOTICE.md). The upstream source is at https://github.com/kstost/cokactail. This local version includes its modified source as source.zip.
 
 CokacRemote links against the following third-party open-source library:
 
 | Component | Platform | License | Source |
 |---|---|---|---|
 | **Mbed TLS** | macOS, Windows | Apache-2.0 OR GPL-2.0-or-later | https://github.com/Mbed-TLS/mbedtls |
+
+### Android viewer
+
+This fork uses the AndroidX Activity library and its transitive Jetpack dependencies
+(https://android.googlesource.com/platform/frameworks/support/), the Kotlin standard
+library (https://github.com/JetBrains/kotlin), and the Gradle wrapper
+(https://github.com/gradle/gradle). Their respective authors distribute these components
+under Apache License 2.0, reproduced below. The Android system supplies WebView.
 
 ### Optional Runtime Downloads (Not Bundled)
 

@@ -649,6 +649,7 @@ export function initOverlay({
     showConnection(passwordMode ? prompt : t('conn.authPrompt'), true);
     $('reconnect').hidden = true;
     $('authForm').hidden = false;
+    $('authHost').textContent = location.host;
     $('authToken').placeholder = label;
     $('authToken').setAttribute('aria-label', label);
     $('authToken').value = '';

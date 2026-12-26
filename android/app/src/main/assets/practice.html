@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>단축키 연습</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    #stage { background: #0b1019; }
+    article { width: min(400px, 90%); padding: 18px 0 72px; text-align: center; }
+    h1 { font-size: 26px; letter-spacing: -.7px; margin-block: 15px 10px; }
+    .tag { color: #94f2d5; font-size: 14px; font-weight: 600; }
+    article p { color: #bdcee6; word-break: keep-all; line-height: 1.6; }
+    #result { display: grid; place-content: center; gap: 10px; min-height: 145px;
+      background: #14243d; border: 1px solid #294463; border-radius: 18px; margin: 24px 0; }
+    #result strong { font-size: 30px; color: #c5e2ff; }
+    #result span { color: #b5cce6; }
+    #remoteKeysButton.floatingKeys { left: 18px; bottom: 18px; opacity: 1; }
+    #try { position: fixed; bottom: 18px; right: 18px; min-height: 46px; border-radius: 23px; background: #1d59b0; }
+    @media(max-height: 450px) {
+      article { padding: 5px 0 30px; }
+      h1 { margin: 4px 0; font-size: 18px; }
+      #result { min-height: 74px; margin: 8px 0; gap: 0; }
+      #result strong { font-size: 22px; }
+    }
+  </style>
+</head>
+<body class="view-mode touch-mode">
+  <main id="viewer">
+    <div id="stage" tabindex="0">
+      <article>
+        <span class="tag">연결 전 연습</span>
+        <h1>Mac 단축키를 시험해 보세요</h1>
+        <p id="prompt">왼쪽 아래 ⌘ 버튼을 눌러 보세요.</p>
+        <div id="result" role="status">
+          <strong>F8 → 4</strong>
+          <span>영역 캡처</span>
+        </div>
+        <p>실제 캡처나 원격 전송은 일어나지 않습니다.<br>메뉴 키 설정은 연습 화면과 각 Mac에 따로 저장됩니다.</p>
+      </article>
+    </div>
+    <button id="try" type="button">단축키 열기</button>
+    <div id="connection" hidden></div>
+    <textarea id="softKeyboard" hidden></textarea>
+  </main>
+  <script type="module">
+    import { installInput, inputSender } from '/input.js';
+    import { installRemoteKeys, shortcuts } from '/remote-keys.js';
+    import { setLocale } from '/i18n.js';
+    await setLocale('ko');
+    const stage = document.getElementById('stage');
+    const result = document.getElementById('result');
+    function show(short, detail) {
+      result.querySelector('strong').textContent = short;
+      result.querySelector('span').textContent = detail;
+    }
+    const pressed = new Set();
+    let count = 0;
+    // Observe only recognized shortcuts from the viewer's binary encoder in memory.
+    // This isolated origin has no API requests, credentials or remote connection.
+    const loopback = {
+      readyState: 'open', bufferedAmount: 0, addEventListener() {},
+      send(bytes) {
+        if (bytes[0] !== 5 && bytes[0] !== 6) return;
+        const code = new TextDecoder().decode(bytes.slice(4));
+        if (bytes[0] === 5) pressed.add(code);
+        else {
+          const match = shortcuts.find(s => s[4].length === pressed.size && s[4].every(key => pressed.has(key)));
+          if (match) show(match[3], match[1] + ' · ' + (++count) + '회 확인');
+          else if (pressed.size > 1 && !/^(Control|Meta|Shift|Alt)/.test(code)) show('✓', '직접 조합 확인');
+          pressed.delete(code);
+        }
+      }
+    };
+    const input = installInput({
+      stage, zoom: {}, touchViewer: true, softKeyboard: document.getElementById('softKeyboard'),
+      send: inputSender(loopback), mode: () => 'direct', getHost: () => ({platform:'macos'}),
+    });
+    installRemoteKeys({ stage, input, touchViewer: true, current: () => loopback,
+      onPrefix: key => {
+        const off = key === 'off';
+        document.getElementById('prompt').textContent = off
+          ? '왼쪽 아래 ⌘ 버튼에서 영역 캡처를 선택하세요.'
+          : '⌘ 버튼을 누르거나 키보드에서 ' + key + '을 눌렀다 놓고 4를 누르세요.';
+        show(off ? '⌘' : key + ' → 4', '영역 캡처');
+      },
+      notify: message => show('다시 시도', message) });
+    document.getElementById('try').onclick = () => document.getElementById('remoteKeysButton').click();
+    stage.focus();
+  </script>
+</body>
+</html>

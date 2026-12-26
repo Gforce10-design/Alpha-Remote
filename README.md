@@ -1,4 +1,10 @@
-# CokacRemote
+# Cokac Mobile · CokacRemote 포크
+
+[한국어 사용 안내](docs/MOBILE-KO.md) · [빌드 및 재검증](docs/MOBILE-TESTS.md)
+
+2026-12-26에 [kstost/cokactail](https://github.com/kstost/cokactail/commit/c3b677ffbc3f5586c8b4be22f2f2e4ae7061f157) 1.4.10에서 분기했습니다. Android·DeX용 앱과 iPhone·iPad용 웹 뷰어에 원격 Mac 단축키 메뉴를 추가했습니다. F8을 누른 뒤 3, 4, 5로 캡처하거나 ⌘ 버튼을 누르세요. 아래 원본 릴리스 링크는 제작자의 기존 버전이며, 이 작업본은 로컬 빌드입니다.
+
+## About the upstream host
 
 A peer-to-peer remote desktop host for **macOS**. You open the host's address in a browser on another device of your Tailscale network, enter the host's password, and control the desktop.
 
@@ -67,4 +73,4 @@ Users are responsible for maintaining appropriate backups, implementing adequate
 
 ## License
 
-[AGPL-3.0](LICENSE). Third-party notices are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). If you run a modified version that others connect to, section 13 of the license requires you to offer them its source; the connection screen links to this repository for that purpose, so change that link if you fork this in turn.
+[AGPL-3.0](LICENSE). Third-party notices are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). If you run a modified version that others connect to, section 13 of the license requires you to offer them its source; this build offers its bundled source through /source.zip and from the Android home screen.

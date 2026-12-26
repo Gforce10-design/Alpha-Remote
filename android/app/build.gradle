@@ -1,0 +1,54 @@
+plugins { id 'com.android.application' }
+
+// Use the same viewer code as the browser, including the existing password flow.
+def sourceOffer = tasks.register('sourceOffer', Exec) {
+    def target = layout.buildDirectory.file('generated/source/source.zip').get().asFile
+    commandLine 'python3', '../../scripts/source-archive.py', target
+    outputs.file(target)
+    outputs.upToDateWhen { false }
+}
+def bundleViewer = tasks.register('bundleViewer', Sync) {
+    from(sourceOffer)
+    from('../../web') { into 'web' }
+    from('../..') { include 'LICENSE', 'NOTICE.md', 'THIRD_PARTY_LICENSES.md' }
+    into(layout.buildDirectory.dir('generated/viewerAssets'))
+}
+
+android {
+    namespace 'kr.local.cokacviewer'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'kr.local.cokacviewer'
+        minSdk 28
+        targetSdk 36
+        testInstrumentationRunner 'kr.local.cokacviewer.MobileTest'
+        versionCode 1
+        versionName '1.0.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/viewerAssets'))
+    testBuildType 'local'
+    sourceSets.androidTest.assets.srcDir(layout.buildDirectory.dir('generated/testAssets'))
+    buildTypes {
+        // For installation by the local owner only. Keep WebView debugging off.
+        local {
+            initWith release
+            debuggable false
+            signingConfig signingConfigs.debug
+        }
+    }
+}
+
+tasks.named('preBuild') { dependsOn(bundleViewer) }
+def localPeer = tasks.register('localPeer', Copy) {
+    from('../../tests/e2e/mobile-peer.js')
+    into(layout.buildDirectory.dir('generated/testAssets'))
+}
+tasks.matching { it.name == 'preLocalAndroidTestBuild' }.configureEach { dependsOn(localPeer) }
+dependencies {
+    implementation 'androidx.activity:activity:1.12.4'
+    testImplementation 'junit:junit:4.13.2'
+}

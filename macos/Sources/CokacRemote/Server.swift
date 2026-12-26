@@ -769,6 +769,7 @@ actor HostHTTPServer {
         if path == "/" || path.hasPrefix("/display/") {
             return ("index.html", "text/html; charset=utf-8")
         }
+        if path == "/source.zip" { return ("source.zip", "application/zip") }
         // The bundle ships flat, read-only web assets, plus the locale packs in i18n/.
         let file = String(path.dropFirst())
         if file.hasPrefix("i18n/") {

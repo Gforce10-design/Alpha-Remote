@@ -39,6 +39,12 @@ export function installMobileUI({
   }
 
   let draggingCount = 0;
+  const stopDockGestures = [];
+  // A DeX window can lose focus or change screens before pointerup. Stop any
+  // local repeats along with the input sender so they cannot outlive a session.
+  input.onRelease = () => {
+    for (const stop of stopDockGestures) stop();
+  };
 
   function refreshTouchMode() {
     if (!touchViewer) {
@@ -139,6 +145,9 @@ export function installMobileUI({
     btn.addEventListener('pointerup', release);
     btn.addEventListener('pointercancel', release);
     btn.addEventListener('lostpointercapture', release);
+    stopDockGestures.push(() => {
+      if (activeDrag) release({ pointerId: activeDrag.id });
+    });
   }
 
   const mouseWheel = $('mouseWheel');
@@ -217,6 +226,9 @@ export function installMobileUI({
     mouseWheel.addEventListener('pointerup', (e) => endWheel(e, true));
     mouseWheel.addEventListener('pointercancel', (e) => endWheel(e, false));
     mouseWheel.addEventListener('lostpointercapture', (e) => endWheel(e, false));
+    stopDockGestures.push(() => {
+      if (wheelDrag) endWheel({ pointerId: wheelDrag.id }, false);
+    });
   }
 
   const unobstructedHeightByWidth = new Map();

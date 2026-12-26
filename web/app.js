@@ -1,5 +1,6 @@
 import { api, logout, sessionHeaders } from './api.js';
-import { setAudioOffer } from './codec.js';
+import { hostOfferSDP, setAudioOffer } from './codec.js';
+import { installRemoteKeys, isMobileViewer } from './remote-keys.js';
 import { viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
@@ -59,6 +60,7 @@ function startViewer() {
   const video = $('screen');
   const touchViewer =
     matchMedia('(pointer: coarse)').matches ||
+    (isMobileViewer(navigator) && navigator.maxTouchPoints > 0) ||
     (navigator.maxTouchPoints > 0 && matchMedia('(max-width: 1024px)').matches && !matchMedia('(pointer: fine)').matches);
   const phoneViewer = touchViewer && Math.min(screen.width, screen.height) < 600;
   document.body.classList.toggle('touch-mode', touchViewer);
@@ -201,7 +203,7 @@ function startViewer() {
         activeSession.pc.addTransceiver('audio', { direction: 'recvonly' });
         await setAudioOffer(activeSession.pc);
         const answer = await api('/api/sessions/' + encodeURIComponent(activeSession.id) + '/audio', 'POST', {
-          sdp: activeSession.pc.localDescription.sdp,
+            sdp: hostOfferSDP(activeSession.pc.localDescription.sdp),
         });
         if (getCurrent() !== activeSession) return;
         await activeSession.pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
@@ -666,6 +668,15 @@ function startViewer() {
     save,
     closePanel: panels.closePanel,
     restoreStageFocus,
+  });
+  installRemoteKeys({
+    stage, input, touchViewer,
+    current: () => {
+      const active = getCurrent();
+      return host?.platform === 'macos' && active?.inputReady && active.id &&
+        !active.switching && video.srcObject && !video.paused ? active : null;
+    },
+    notify: (text) => transfer.showToast(text, 1800),
   });
 
   $('logout').onclick = () => {

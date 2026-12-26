@@ -34,7 +34,7 @@ final class HostHTTPServerTests: XCTestCase {
         try FileManager.default.createDirectory(at: webRoot, withIntermediateDirectories: true)
         try Data("private parent resource".utf8).write(to: root.appendingPathComponent("Info.plist"))
         try index.write(to: webRoot.appendingPathComponent("index.html"))
-        for file in ["app.js", "style.css", "image.webp", "icon.png", "icon.svg", "app.webmanifest"] {
+        for file in ["app.js", "style.css", "image.webp", "icon.png", "icon.svg", "app.webmanifest", "source.zip"] {
             try Data("fixture:\(file)".utf8).write(to: webRoot.appendingPathComponent(file))
         }
         let directory = uploads!
@@ -600,7 +600,7 @@ final class HostHTTPServerTests: XCTestCase {
             XCTAssertEqual(response.headers["x-frame-options"], "DENY")
             XCTAssertEqual(response.headers["x-content-type-options"], "nosniff")
         }
-        for (file, mime) in ["app.js": "text/javascript", "style.css": "text/css", "image.webp": "image/webp", "icon.png": "image/png", "icon.svg": "image/svg+xml", "app.webmanifest": "application/manifest+json"] {
+        for (file, mime) in ["app.js": "text/javascript", "style.css": "text/css", "image.webp": "image/webp", "icon.png": "image/png", "icon.svg": "image/svg+xml", "app.webmanifest": "application/manifest+json", "source.zip": "application/zip"] {
             let response = try request("/\(file)")
             XCTAssertEqual(response.status, 200)
             XCTAssertEqual(response.headers["content-type"], mime)

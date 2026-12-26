@@ -4,6 +4,7 @@ import { api, getClientId, sessionHeaders } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
+import { hostOfferSDP } from './codec.js';
 import {
   $,
   getOverlay,
@@ -315,6 +316,7 @@ export function initSession({
       const session = {
         pc,
         sendInput: inputSender(channel, mouseChannel),
+        get inputReady() { return channel.readyState === 'open' && pc.connectionState === 'connected'; },
         sendRaw: (text) => {
           if (channel.readyState !== 'open') return false;
           channel.send(text);
@@ -594,7 +596,7 @@ export function initSession({
       // The browser connects to the private UDP candidate in the host answer.
       if (generation !== version) return;
       const request = {
-        sdp: pc.localDescription.sdp,
+        sdp: hostOfferSDP(pc.localDescription.sdp),
         displayID: display.id,
         fps: prefs.fps,
         audio: prefs.audio,
