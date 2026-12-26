@@ -1,4 +1,5 @@
 #include "tr_host_internal.h"
+#include "AlphaPresence.h"
 #include "tr_serve_error_log.h"
 #include "tr_settings.h"
 
@@ -423,6 +424,7 @@ static void *reaper_thread_main(void *arg) {
     tr_host_t *host = (tr_host_t *)arg;
     uint64_t start_ms = tr_host_now_ms();
     uint64_t last_ts_check_ms = start_ms;
+    uint64_t last_announce_ms = 0;
     const char *upd_env = getenv("ALPHAREMOTE_UPDATE_URL");
     uint64_t next_update_check_ms = start_ms + ((upd_env && upd_env[0]) ? 1000ULL : 5000ULL);
     bool ts_needs_recovery = false;
@@ -456,6 +458,20 @@ static void *reaper_thread_main(void *arg) {
         tr_host_reap_stale_sessions(host);
         cleanup_idle_virtual_display(host);
         uint64_t now = tr_host_now_ms();
+        if (now - last_announce_ms >= 5000 && !host->cfg.no_serve && tr_auth_has_password(host->auth)) {
+            last_announce_ms = now;
+            pthread_mutex_lock(&host->mu);
+            tr_ts_status_t snapshot = host->ts;
+            bool sharing = host->serve_started && snapshot.running && !snapshot.error[0];
+            pthread_mutex_unlock(&host->mu);
+            if (sharing) {
+                for (size_t i = 0; i < snapshot.peer_count; ++i) {
+                    tr_ts_peer_t *peer = &snapshot.peers[i];
+                    if (peer->online && peer->same_owner && strcmp(peer->os, "android") == 0)
+                        alpha_presence_send(snapshot.ipv4, peer->ipv4, snapshot.authority);
+                }
+            }
+        }
         bool periodic_check = (now >= last_ts_check_ms && (now - last_ts_check_ms) >= 30000ULL);
         if (ts_needs_recovery || periodic_check) {
             last_ts_check_ms = now;

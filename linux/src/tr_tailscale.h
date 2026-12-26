@@ -23,6 +23,7 @@ typedef struct {
     char last_seen[64];
     int64_t last_seen_epoch;
     bool online;
+    bool same_owner;
 } tr_ts_peer_t;
 
 typedef struct {

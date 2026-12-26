@@ -63,7 +63,7 @@ public final class MobileTest extends Instrumentation {
         Bundle result = new Bundle();
         try {
             exercise();
-            result.putString("mobile", "PASS - login, video, F8 then 4, on-screen capture, resize, blur, same session");
+            result.putString("mobile", "PASS - device list, login, video, F8 then 4, on-screen capture, resize, blur, same session");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             result.putString("mobile", "FAIL - " + failure.getClass().getSimpleName() + " " + failure.getMessage());
@@ -78,7 +78,17 @@ public final class MobileTest extends Instrumentation {
         String html = read(activity.getAssets().open("web/index.html"))
             .replace("<head>", "<head><script>" + peer + "</script>");
         runOnMainSync(() -> {
-            activity.findViewById(R.id.practice).performClick();
+            MainActivity launch = (MainActivity)activity;
+            // This row points only at the in-app practice origin, never at a real machine.
+            HostDiscovery.Computer device = new HostDiscovery.Computer(ViewerClient.PRACTICE,
+                "Test desktop","linux",SystemClock.elapsedRealtime());
+            launch.renderHosts(true, java.util.Collections.singletonList(device));
+            ViewGroup rows = launch.findViewById(R.id.devices);
+            if (rows.getChildCount()!=1) throw new AssertionError("missing device");
+            launch.renderHosts(true, java.util.Collections.emptyList());
+            if (rows.getChildCount()!=0) throw new AssertionError("stale device");
+            launch.renderHosts(true, java.util.Collections.singletonList(device));
+            rows.getChildAt(0).performClick();
             web = find(activity.getWindow().getDecorView());
             web.setWebViewClient(new WebViewClient() {
                 @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {

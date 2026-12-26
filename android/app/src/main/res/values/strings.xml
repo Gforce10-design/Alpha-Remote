@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Alpha Remote</string>
     <string name="title">내 컴퓨터에 연결</string>
-    <string name="guide">두 기기에서 Tailscale을 켜고 원격 컴퓨터의 Alpha Remote 주소를 입력하세요.</string>
+    <string name="guide">같은 Tailscale 계정으로 공유 중인 컴퓨터를 선택하세요.</string>
     <string name="address_label">호스트 주소</string>
     <string name="address_hint">desktop.tailnet.ts.net:7443</string>
     <string name="remember">이 기기에 주소 기억하기</string>
@@ -16,4 +16,11 @@
     <string name="cancel">취소</string>
     <string name="leave">종료</string>
     <string name="save_failed">저장하지 못했습니다.</string>
+    <string name="scanning">연결 가능한 컴퓨터를 찾고 있습니다…</string>
+    <string name="no_vpn">Tailscale을 켜면 공유 중인 컴퓨터를 찾습니다.</string>
+    <string name="scan_empty">공유 중인 컴퓨터가 보이지 않으면 호스트의 Tailscale 연결과 비밀번호 설정을 확인하세요.</string>
+    <string name="found">연결 가능한 컴퓨터  %1$d</string>
+    <string name="direct">주소로 직접 연결</string>
+    <string name="refresh">새로고침</string>
+    <string name="device_label">%1$s  ·  %2$s  →\n%3$s</string>
 </resources>

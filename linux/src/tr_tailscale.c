@@ -248,6 +248,9 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
                      tr_jv_str(tr_jv_get(p, "LastSeen"), ""));
             dst->last_seen_epoch = tr_parse_rfc3339_utc(dst->last_seen);
             dst->online = tr_jv_bool(tr_jv_get(p, "Online"), false);
+            const double owner = tr_jv_num(tr_jv_get(self, "UserID"), 0);
+            dst->same_owner = owner > 0 && owner <= 9007199254740991.0 &&
+                owner == tr_jv_num(tr_jv_get(p, "UserID"), 0);
             out->peer_count++;
         }
     }

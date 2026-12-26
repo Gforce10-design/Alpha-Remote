@@ -178,6 +178,7 @@ TailnetResult readTailnet() {
         peer.name = node.str("HostName", name);
         peer.dns = name;
         peer.os = node.str("OS");
+        peer.sameOwner = self.i64("UserID", 0) > 0 && self.i64("UserID", 0) == node.i64("UserID", 0);
         peer.curAddr = node.str("CurAddr");
         peer.relay = node.str("Relay");
         peer.lastSeen = node.str("LastSeen");

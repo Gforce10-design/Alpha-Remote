@@ -2,8 +2,8 @@
 import Foundation
 import PackageDescription
 
-let skipWebRTC = ProcessInfo.processInfo.environment["COKACREMOTE_SKIP_WEBRTC"] == "1"
-let localWebRTCPath = ProcessInfo.processInfo.environment["COKACREMOTE_WEBRTC_LOCAL_PATH"]
+let skipWebRTC = ProcessInfo.processInfo.environment["ALPHAREMOTE_SKIP_WEBRTC"] == "1"
+let localWebRTCPath = ProcessInfo.processInfo.environment["ALPHAREMOTE_WEBRTC_LOCAL_PATH"]
 
 var packageDeps: [Package.Dependency] = []
 var packageTargets: [Target] = []
@@ -103,21 +103,27 @@ packageTargets.append(contentsOf: [
         .define("ARGON2_NO_THREADS"),
         .unsafeFlags(["-I\(tailrtcRoot)/../shared/auth/argon2/include"])
     ]),
-    .executableTarget(name: "CokacRemote", dependencies: ["CTailRTC", "VirtualDisplay", "CPasswordAuth"]),
-    .testTarget(name: "HostHTTPServerTests", dependencies: ["CokacRemote"])
+    .target(name: "AlphaPresence"),
+    .target(name: "AlphaViewer", linkerSettings: [
+        .linkedFramework("AppKit"), .linkedFramework("WebKit"),
+        .linkedFramework("ApplicationServices"), .linkedFramework("Carbon")
+    ]),
+    .testTarget(name: "AlphaViewerTests", dependencies: ["AlphaViewer"]),
+    .executableTarget(name: "AlphaRemote", dependencies: ["AlphaPresence", "AlphaViewer", "CTailRTC", "VirtualDisplay", "CPasswordAuth"]),
+    .testTarget(name: "HostHTTPServerTests", dependencies: ["AlphaRemote"])
 ])
 
 if let webrtcDep {
     packageTargets.append(contentsOf: [
         .target(name: "RTCAudioDeviceSupport", dependencies: [webrtcDep]),
-        .testTarget(name: "MediaTransportTests", dependencies: ["CokacRemote", "RTCAudioDeviceSupport", webrtcDep])
+        .testTarget(name: "MediaTransportTests", dependencies: ["AlphaRemote", "RTCAudioDeviceSupport", webrtcDep])
     ])
 }
 
 let package = Package(
-    name: "CokacRemote",
+    name: "AlphaRemote",
     platforms: [.macOS(.v13)],
-    products: [.executable(name: "CokacRemote", targets: ["CokacRemote"])],
+    products: [.executable(name: "AlphaRemote", targets: ["AlphaRemote"])],
     dependencies: packageDeps,
     targets: packageTargets
 )

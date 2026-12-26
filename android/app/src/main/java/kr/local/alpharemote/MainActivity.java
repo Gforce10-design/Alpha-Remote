@@ -23,6 +23,9 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.CheckBox;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import java.util.List;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -43,6 +46,9 @@ public final class MainActivity extends ComponentActivity {
     private View fullScreen;
     private WebChromeClient.CustomViewCallback leaveFull;
     private SharedPreferences prefs;
+    private HostDiscovery discovery;
+    private boolean started;
+    private boolean manual;
     private int homeDensity;
     private float homeFontScale;
 
@@ -120,13 +126,76 @@ public final class MainActivity extends ComponentActivity {
             connect.performClick();
             return true;
         });
+        View fields = home.findViewById(R.id.manualFields);
+        fields.setVisibility(manual ? View.VISIBLE : View.GONE);
+        home.findViewById(R.id.manual).setOnClickListener(v -> {
+            manual = !manual;
+            fields.setVisibility(manual ? View.VISIBLE : View.GONE);
+            if (manual) address.requestFocus();
+        });
+        home.findViewById(R.id.refresh).setOnClickListener(v -> refreshDiscovery());
+        if (started && viewer == null) refreshDiscovery();
         findViewById(R.id.practice).setOnClickListener(v -> open(ViewerClient.PRACTICE));
         findViewById(R.id.source).setOnClickListener(v -> saveSource());
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        started = true;
+        refreshDiscovery();
+    }
+    @Override protected void onStop() {
+        started = false;
+        stopDiscovery();
+        super.onStop();
+    }
+    private void stopDiscovery() {
+        if (discovery != null) discovery.close();
+        discovery = null;
+    }
+    private void refreshDiscovery() {
+        stopDiscovery();
+        if (!started || viewer != null || isFinishing()) return;
+        renderHosts(true, java.util.Collections.emptyList());
+        discovery = new HostDiscovery(this, this::renderHosts);
+        discovery.start();
+    }
+    void renderHosts(boolean vpn, List<HostDiscovery.Computer> devices) {
+        LinearLayout list = home.findViewById(R.id.devices);
+        TextView status = home.findViewById(R.id.discoveryState);
+        list.removeAllViews();
+        if (devices.isEmpty()) {
+            int message = vpn ? R.string.scanning : R.string.no_vpn;
+            if (!status.getText().toString().equals(getString(R.string.scan_empty)) || !vpn) status.setText(message);
+            HostDiscovery source = discovery;
+            if (vpn && source != null) status.postDelayed(() -> {
+                if (source == discovery && list.getChildCount() == 0 &&
+                    status.getText().toString().equals(getString(R.string.scanning))) status.setText(R.string.scan_empty);
+            }, 15000);
+            return;
+        }
+        status.setText(getString(R.string.found, devices.size()));
+        int gap = Math.round(12 * getResources().getDisplayMetrics().density);
+        for (HostDiscovery.Computer device : devices) {
+            Button row = new Button(this);
+            String os = switch (device.platform()) { case "macos" -> "Mac"; case "windows" -> "Windows"; default -> "Linux"; };
+            row.setText(getString(R.string.device_label,device.name(),os,device.address().getHost()));
+            row.setTextColor(0xffecf5ff);
+            row.setAllCaps(false);
+            row.setBackgroundResource(R.drawable.host_entry);
+            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            row.setPadding(gap*2,gap,gap*2,gap);
+            row.setOnClickListener(v -> open(device.address()));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
+            size.bottomMargin = gap;
+            list.addView(row,size);
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private void open(URI origin) {
         if (viewer != null) return;
+        stopDiscovery();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
         practicing = origin.equals(ViewerClient.PRACTICE);
         WebView web = new WebView(this);
@@ -212,6 +281,7 @@ public final class MainActivity extends ComponentActivity {
         root.postDelayed(old::destroy, 700);
         home.setVisibility(View.VISIBLE);
         home.findViewById(R.id.form).requestFocus();
+        refreshDiscovery();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -222,6 +292,8 @@ public final class MainActivity extends ComponentActivity {
         }
     }
     @Override protected void onDestroy() {
+        started = false;
+        stopDiscovery();
         disconnect();
         files.shutdown();
         super.onDestroy();

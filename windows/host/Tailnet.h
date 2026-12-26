@@ -128,6 +128,7 @@ inline std::wstring tailscaleCliFromServiceBinaryPath(std::wstring_view binaryPa
 bool tailscale(std::wstring args, std::string& out, std::string& err, TailnetErrKind* kindOut = nullptr);
 struct TailnetPeer {
     std::string id, name, dns, os, curAddr, relay, url, deviceType, lastSeen;
+    bool sameOwner = false;
     bool online = true;
     bool active = false;
     bool available = true;

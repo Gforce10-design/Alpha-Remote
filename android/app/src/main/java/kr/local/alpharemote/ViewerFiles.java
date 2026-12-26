@@ -147,7 +147,8 @@ final class ViewerFiles {
             try { if (item.stream != null) item.stream.close(); } catch (IOException e) { closed = false; }
             String result = closed ? status : "error";
             if (status != null) activity.runOnUiThread(() -> {
-                if (web != null && active == web && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) item.reply.postMessage(result);
+                if (web == null || active != web) return;
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) item.reply.postMessage(result);
             });
         });
     }

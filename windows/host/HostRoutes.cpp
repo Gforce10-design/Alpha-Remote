@@ -203,6 +203,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         auto doc = MutJsonDoc::object();
         doc.root().set("service", "alpharemote")
+                  .set("platform", "windows")
+                  .set("ready", tr_auth_has_password(state.auth.get()) && !state.available().empty())
                   .set("name", deviceName())
                   .set("deviceType", deviceType())
                   .set("viewing", viewing);

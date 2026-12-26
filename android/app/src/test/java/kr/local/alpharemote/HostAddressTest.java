@@ -17,4 +17,19 @@ public final class HostAddressTest {
             assertNull(input, HostAddress.parse(input));
         }
     }
+
+    @Test public void discoveryOnlyAcceptsCanonicalAlphaAnnouncements() throws Exception {
+        assertEquals("https://desktop.example.ts.net:7443/", HostDiscovery.parse("AlphaRemote/1 desktop.example.ts.net:7443").toString());
+        assertEquals("https://desktop.example.ts.net/", HostDiscovery.parse("AlphaRemote/1 desktop.example.ts.net:443").toString());
+        for (String body : new String[] {"", "AlphaRemote/1 desktop.example.ts.net", "AlphaRemote/1 desktop.example.ts.net:8443",
+                "AlphaRemote/1 desktop.example.ts.net:7443/", "AlphaRemote/1 desktop.example.ts.net:7443?x=1",
+                "AlphaRemote/1 localhost:7443", "AlphaRemote/1 a.b.ts.net.invalid:7443", "AlphaRemote/1 foo@a.b.ts.net:7443"}) {
+            assertNull(HostDiscovery.parse(body));
+        }
+        assertTrue(HostDiscovery.isTailAddress(java.net.InetAddress.getByName("100.64.0.1")));
+        assertTrue(HostDiscovery.isTailAddress(java.net.InetAddress.getByName("100.127.255.254")));
+        assertFalse(HostDiscovery.isTailAddress(java.net.InetAddress.getByName("100.128.0.1")));
+        assertFalse(HostDiscovery.isTailAddress(java.net.InetAddress.getByName("100.63.0.1")));
+        assertFalse(HostDiscovery.isTailAddress(java.net.InetAddress.getByName("127.0.0.1")));
+    }
 }

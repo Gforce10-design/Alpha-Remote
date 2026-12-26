@@ -37,9 +37,9 @@ dist="$PWD/dist"
 mkdir -p "$dist"
 
 ../tailrtc/scripts/build_mbedtls_min.sh
-COKACREMOTE_UI_TEST=0 ./build.sh
-app="$PWD/.build/CokacRemote.app"
-base="CokacRemote-${version}-${arch}"
+ALPHAREMOTE_UI_TEST=0 ./build.sh
+app="$PWD/.build/Alpha Remote.app"
+base="AlphaRemote-${version}-${arch}"
 zip_path="$dist/${base}.zip"
 tar_xz_path="$dist/${base}.tar.xz"
 dmg_path="$dist/${base}.dmg"
@@ -77,10 +77,10 @@ verify_codesign_metadata() {
 rm -f "$zip_path" "$tar_xz_path" "$dmg_path"
 rm -rf "$staging"
 mkdir -p "$staging"
-cp -R "$app" "$staging/CokacRemote.app"
+cp -R "$app" "$staging/Alpha Remote.app"
 ln -s /Applications "$staging/Applications"
 
-hdiutil create -volname "CokacRemote" -srcfolder "$staging" -fs HFS+ -fsargs "-c c=64,a=16,e=16" -layout NONE -ov -format ULMO "$dmg_path" >/dev/null
+hdiutil create -volname "AlphaRemote" -srcfolder "$staging" -fs HFS+ -fsargs "-c c=64,a=16,e=16" -layout NONE -ov -format ULMO "$dmg_path" >/dev/null
 rm -rf "$staging"
 
 codesign --force --sign "$SIGN_IDENTITY" --timestamp "$dmg_path"
@@ -110,7 +110,7 @@ else
     ls -lh "$dmg_path" "$zip_path"
 fi
 
-bin_bytes=$(stat -f%z "$app/Contents/MacOS/CokacRemote")
+bin_bytes=$(stat -f%z "$app/Contents/MacOS/AlphaRemote")
 web_bytes=$(find "$app/Contents/Resources/Web" -type f -exec stat -f%z {} + | awk '{s+=$1} END {print s+0}')
 dmg_bytes=$(stat -f%z "$dmg_path")
 xz_bytes=0

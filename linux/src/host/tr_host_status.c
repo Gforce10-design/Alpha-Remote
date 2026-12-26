@@ -367,6 +367,10 @@ void tr_host_handle_device(tr_host_t *host, tailhttp_conn_t *conn,
     tr_jb_init(&jb, 256);
     tr_jb_obj_begin(&jb);
     tr_jb_kv_str(&jb, "service", "alpharemote");
+    tr_jb_kv_str(&jb, "platform", "linux");
+    tr_display_t available[TR_MAX_DISPLAYS];
+    tr_jb_kv_bool(&jb, "ready", tr_auth_has_password(host->auth) && host->input &&
+                  tr_capture_list_displays(available, TR_MAX_DISPLAYS) > 0);
     tr_jb_kv_str(&jb, "name", hostname);
     tr_jb_kv_str(&jb, "deviceType", host->device_type ? host->device_type : "desktop");
     tr_jb_kv_str(&jb, "language", "en");

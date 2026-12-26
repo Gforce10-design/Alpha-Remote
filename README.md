@@ -1,76 +1,28 @@
-# Cokac Mobile · CokacRemote 포크
+# Alpha Remote
 
-[한국어 사용 안내](docs/MOBILE-KO.md) · [빌드 및 재검증](docs/MOBILE-TESTS.md)
+Alpha Remote는 개인 Tailscale 네트워크에서 컴퓨터의 화면과 소리를 받고 키보드·마우스·터치로 조작하는 앱입니다. 이 저장소는 [CokacRemote](https://github.com/kstost/cokactail) 1.4.10을 포크했습니다. Windows와 Linux 호스트는 같은 프로젝트의 1.1.0에서, Mac 접속 모듈은 [CokacRemote Viewer](https://github.com/kstost/cokactail-viewer)에서 가져왔습니다. 원본 프로젝트의 공식 배포본이 아닙니다.
 
-2026-12-26에 [kstost/cokactail](https://github.com/kstost/cokactail/commit/c3b677ffbc3f5586c8b4be22f2f2e4ae7061f157) 1.4.10에서 분기했습니다. Android·DeX용 앱과 iPhone·iPad용 웹 뷰어에 원격 Mac 단축키 메뉴를 추가했습니다. F8을 누른 뒤 3, 4, 5로 캡처하거나 ⌘ 버튼을 누르세요. 아래 원본 릴리스 링크는 제작자의 기존 버전이며, 이 작업본은 로컬 빌드입니다.
+## 연결 순서
 
-## About the upstream host
+1. 두 기기에서 Tailscale에 로그인합니다. 호스트에서 MagicDNS와 HTTPS 인증서를 사용할 수 있어야 합니다.
+2. 제어받을 컴퓨터에 Alpha Remote를 실행해 화면 공유와 원격 비밀번호를 설정합니다. 이 컴퓨터에 접근할 수 있도록 Tailscale 정책이 허용돼 있어야 합니다.
+3. Android 1.2 이상에서는 첫 화면의 컴퓨터 목록에서 기기를 선택합니다. 연결 가능한 컴퓨터가 없으면 Tailscale 연결과 컴퓨터의 공유·비밀번호 설정을 확인합니다. 수동 연결은 **주소로 직접 연결**에서 가능합니다.
+4. 선택한 컴퓨터의 주소를 확인한 후 원격 비밀번호를 입력합니다. 이 단계는 목록에 보이는 기기에도 적용됩니다.
 
-A peer-to-peer remote desktop host for **macOS**. You open the host's address in a browser on another device of your Tailscale network, enter the host's password, and control the desktop.
+## 구성
 
-CokacRemote is a modified version of **[TailRemote](https://github.com/LewisOrton/tailremote)** by Lewis Orton, modified starting 19 December 2026 and distributed under the same license (AGPL-3.0); see [NOTICE.md](NOTICE.md). It is not the official TailRemote and is not endorsed by its author. The media engine (TailRTC), HTTP server (TailHTTP) and the native macOS host are upstream work; see the [changelog](CHANGELOG.md) for the upstream history this fork is based on (v2.3.1).
+- macOS는 한 앱 안에 호스트와 전용 뷰어가 들어 있습니다. **다른 컴퓨터에 연결**을 누르면 같은 실행 파일이 접속 전용 창을 엽니다. 로그인 시 실행은 선택 사항입니다.
+- Windows와 Linux 호스트는 기존 영상·입력 엔진을 사용합니다. Tailscale의 사설 HTTPS 주소와 동일한 웹 뷰어를 사용합니다. 호스트와 접속 기기의 운영체제가 같을 필요는 없습니다.
+- Android 휴대폰·태블릿·DeX에서는 내장 뷰어를 사용합니다. iPhone과 iPad는 호스트의 주소를 Safari에서 엽니다.
+- F8을 눌렀다 놓고 3, 4, 5 중 하나를 누르거나 화면 단축키 버튼을 선택합니다. 원격 운영체제에 맞게 키를 보냅니다. Mac의 영역 캡처는 ⌘⇧4, Windows는 Win+Shift+S입니다. Linux에서는 데스크톱마다 키 설정이 다르므로 필요하면 **직접 조합**을 사용합니다.
+- 파일 보내기는 원격 컴퓨터의 다운로드 폴더로 보냅니다. Android에서는 시스템 파일 선택기를 사용합니다. 파일 수신은 원격 컴퓨터에서 파일을 복사한 후 뷰어의 다운로드를 선택합니다. 클립보드 접근을 허용하지 않는 환경에서는 뷰어의 복사·붙여넣기 안내를 따릅니다.
 
-## What this fork changes
+## 기기 목록
 
-- **A remote password is required.** Every remote connection must enter a password set on the host before it can see the screen, send input, use the clipboard or transfer files. Until one is set, remote access is refused. Details and limits are in [SECURITY.md](SECURITY.md).
-- **An access log.** Sign-ins that worked or failed, and remote sessions starting and ending, are recorded on the host in `~/Library/Logs/CokacRemote/access.log`. It never contains passwords or anything shown or typed.
-- **Tailscale only.** Direct Network (LAN / other VPN) mode is disabled, because it would carry the password over plain HTTP.
-- **No auto-update.** The host never contacts an update server. New versions are published as [releases](https://github.com/kstost/cokactail/releases) of this repository.
-- **Locale packs are served by the host** instead of a CDN.
-- **macOS only.** Upstream's Windows and Linux hosts are not part of this fork.
-- **Renamed** (app, command `cokacremote`, bundle identifier `com.cokacdir.cokacremote`) so it does not collide with, or pass for, the original.
+Alpha Remote 호스트는 현재 Tailscale 상태에 등록된 동일 사용자 소유의 온라인 Android 기기 주소로 자신의 HTTPS 호스트 이름을 알립니다. UDP 52483을 사용합니다. 휴대폰은 연결 화면이 보이는 동안에만 해당 VPN 주소에서 알림을 받고 MagicDNS 주소와 송신자가 일치하는지 확인합니다. 인증서 검증을 통과한 `/api/device`의 서비스 식별자와 준비 상태를 확인한 뒤에만 기기를 표시합니다. 알림에 암호나 계정 토큰은 포함하지 않습니다. 앱은 Tailscale 관리용 키를 요구하지 않습니다.
 
-Upstream's native iOS, Android and Steam apps are not expected to work with this fork, since they do not know the password step. Use a browser.
+새 호스트와 Android 1.2 이상 양쪽이 필요합니다. 사설망 인바운드 정책, VPN 설정, 방화벽, 서로 다른 계정이나 구버전 호스트 때문에 기기가 나타나지 않을 수 있습니다. 이때 직접 입력을 사용하세요. 인터넷 공개나 방화벽 완화는 필요하지 않습니다.
 
-For macOS there is also **[CokacRemote Viewer](https://github.com/kstost/cokactail-viewer)**, a small separate app that opens the host's web viewer in its own window and sends every key, including system shortcuts, to the remote desktop.
+## 빌드와 출처
 
-## Download
-
-A signed and notarized macOS build (Apple Silicon, macOS 13 or later) is attached to each [release](https://github.com/kstost/cokactail/releases). Open the DMG, drag CokacRemote to Applications, and continue with [Use](#use). Each release names the git tag it was built from; that tag is its source code.
-
-## Build
-
-```sh
-# macOS (Swift 5.10+ / Xcode Command Line Tools)
-./macos/install.sh
-open ~/Applications/CokacRemote.app
-
-```
-
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for signing and tests.
-
-## Use
-
-1. Install [Tailscale](https://tailscale.com) on the host and on the device you will connect from, signed in to the same tailnet.
-2. Start CokacRemote on the host and set the remote password: use the control in the footer of the hub window, or run `cokacremote password`.
-3. Open the address shown in the hub window (`https://<host>.<tailnet>.ts.net:7443`) in a browser on the other device and enter the password.
-
-```sh
-cokacremote start      # Start the host and print its address
-cokacremote password   # Set or change the remote password
-cokacremote log        # Show recent sign-ins and remote sessions
-cokacremote status     # Address, displays, permissions, sessions and peers
-cokacremote stop       # Stop the host
-```
-
-The host starts when you log in, so a Mac that has just restarted can be reached only after someone has logged in at its keyboard. A Mac that is merely locked can be reached and unlocked remotely.
-
-## Platform support
-
-CokacRemote supports **macOS only** (Apple Silicon, macOS 13.0 or later). That is the host: the Mac you connect to. The device you connect from can be anything with a browser and Tailscale, including Windows, Linux, iOS and Android.
-
-TailRemote, the project this is forked from, also has Windows and Linux hosts. Their sources were removed from this repository in 1.3.0; they are in upstream TailRemote, and in this repository's history up to the tag `cokacremote-v1.1.0`.
-
-## Disclaimer
-
-CokacRemote is provided free of charge, "AS IS", without warranty of any kind, either express or implied. The software may contain bugs, errors, security vulnerabilities, or other defects and is not guaranteed to operate correctly, reliably, or securely under all circumstances.
-
-**Use this software entirely at your own risk.**
-
-To the maximum extent permitted by applicable law, the developers and contributors shall not be held liable for any damages or losses arising from the use of or inability to use this software, including but not limited to data loss, data corruption, privacy breaches, unauthorized access, unintended remote actions, system failures, financial losses, business interruptions, or any other direct, indirect, incidental, or consequential damages.
-
-Users are responsible for maintaining appropriate backups, implementing adequate security measures, and ensuring that the software is suitable for their intended use.
-
-## License
-
-[AGPL-3.0](LICENSE). Third-party notices are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). If you run a modified version that others connect to, section 13 of the license requires you to offer them its source; this build offers its bundled source through /source.zip and from the Android home screen.
+동봉된 소스 파일 목록은 SOURCE-FILES.txt에 있습니다. 새 파일은 Git에 추가한 뒤 빌드해야 앱에 동봉되는 소스에 포함됩니다. 원격 화면, 마우스, 인증 처리는 TailRTC와 기존 호스트 구현을 유지합니다. [라이선스](LICENSE), [수정 이력 및 원작자](NOTICE.md), [제3자 저작물](THIRD_PARTY_LICENSES.md)을 참고하세요. 실사용 전 본인 기기의 권한, 접속 동작, 로그아웃을 직접 확인하세요.

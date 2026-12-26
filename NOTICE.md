@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote, 27 December 2026
+
+This independent AGPL-3.0 fork combines the CokacRemote macOS host (c3b677f) and CokacRemote Viewer (2adb4be) by Seungtae Kim, plus the Windows and Linux hosts from the cokacremote-v1.1.0 tag. Changes include independent app identities, integrated viewer launch, an Android client, per-platform shortcuts, foreground device discovery, cross-build support and local test fixtures. No endorsement by upstream is implied. Source is offered via the bundled source.zip and the Android export button. Earlier notices follow.
+
 ## Cokac Mobile modifications, 26 December 2026
 
 This local fork is based on kstost/cokactail c3b677f (CokacRemote 1.4.10).
