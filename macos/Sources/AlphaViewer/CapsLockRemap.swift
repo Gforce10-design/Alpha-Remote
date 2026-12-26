@@ -22,7 +22,31 @@ final class CapsLockRemap: @unchecked Sendable {
     private let log: (String) -> Void
     private let queue = DispatchQueue(label: "kr.local.alpharemote.viewer.capslock", qos: .userInitiated)
     // Touched only on the queue.
-    private var helper: (process: Process, hold: FileHandle)?
+    private var helper: (process: Process, hold: FileHandle, exit: DispatchGroup)?
+    private var pendingRestore: DispatchGroup?
+
+    // Register before launch so a fast-exiting child cannot race waitUntilExit
+    // on a worker run loop while the viewer's main thread is waiting at quit.
+    private func launch(_ process: Process) -> DispatchGroup? {
+        let exit = DispatchGroup()
+        exit.enter()
+        process.terminationHandler = { _ in exit.leave() }
+        do {
+            try process.run()
+            return exit
+        } catch {
+            process.terminationHandler = nil
+            exit.leave()
+            return nil
+        }
+    }
+
+    private func previousRestoreFinished() -> Bool {
+        guard let pendingRestore else { return true }
+        guard pendingRestore.wait(timeout: .now()) == .success else { return false }
+        self.pendingRestore = nil
+        return true
+    }
 
     init(tool: String = "/usr/bin/hidutil", log: @escaping (String) -> Void) {
         self.tool = tool
@@ -46,7 +70,7 @@ final class CapsLockRemap: @unchecked Sendable {
     /// Removes a mapping left behind by an earlier run (its helper was killed as well).
     func removeLeftover() {
         queue.async {
-            guard self.helper == nil, let current = self.read(), self.isRemapped(current),
+            guard self.helper == nil, self.previousRestoreFinished(), let current = self.read(), self.isRemapped(current),
                   let original = self.original(of: current) else { return }
             _ = self.run(["property", "--set", Self.json(original)])
             self.log("Caps Lock mapping of an earlier run removed")
@@ -55,6 +79,7 @@ final class CapsLockRemap: @unchecked Sendable {
 
     private func start() -> Bool {
         if helper != nil { return true }
+        guard previousRestoreFinished() else { return false }
         guard let current = read() else { return false }
         guard let original = original(of: current) else {
             log("Caps Lock not remapped: the keyboards have different key mappings")
@@ -87,16 +112,22 @@ final class CapsLockRemap: @unchecked Sendable {
         process.standardInput = pipe
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return false }
-        helper = (process, pipe.fileHandleForWriting)
+        guard let exit = launch(process) else { return false }
+        helper = (process, pipe.fileHandleForWriting, exit)
         return true
     }
 
     private func stop() {
-        guard let (process, hold) = helper else { return }
+        guard let (process, hold, exit) = helper else { return }
         helper = nil
         try? hold.close()
-        process.waitUntilExit()
+        guard exit.wait(timeout: .now() + 3) == .success else {
+            // Do not terminate the restoration helper. It owns the original
+            // mapping and must finish before another capture changes it.
+            pendingRestore = exit
+            log("Waiting for the previous Caps Lock mapping to be restored")
+            return
+        }
         log("Caps Lock mapping \(process.terminationStatus == 0 ? "restored" : "could not be restored")")
     }
 
@@ -131,9 +162,9 @@ final class CapsLockRemap: @unchecked Sendable {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
+        guard let exit = launch(process) else { return nil }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        guard exit.wait(timeout: .now() + 3) == .success else { return nil }
         return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
     }
 

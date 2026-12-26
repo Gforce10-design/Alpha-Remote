@@ -370,6 +370,27 @@ def main() -> int:
                     lambda: f"Timed out opening Display panel for {disp_id}: {match_diag()!r}",
                 )
 
+            def confirm_physical_match() -> None:
+                count_before = len(mode_requests)
+                cdp.evaluate(
+                    """(() => {
+                      const section = document.querySelector('#panel details.alphaHostModes');
+                      if (!section || section.open) throw new Error('Expected collapsed monitor controls');
+                      section.querySelector('summary').click();
+                      section.querySelector('[data-match]').click();
+                    })()""", session_id,
+                )
+                wait_until(
+                    lambda: cdp.evaluate(
+                        "!!document.querySelector('#panel .alphaConfirm:not([hidden]) [data-confirm-monitor]')",
+                        session_id,
+                    ),
+                    "Missing monitor change confirmation",
+                )
+                if len(mode_requests) != count_before:
+                    raise RuntimeError("Monitor change sent before confirmation")
+                cdp.evaluate("document.querySelector('#panel [data-confirm-monitor]').click()", session_id)
+
             cdp.evaluate(
                 """(() => {
                   window.__trMock = { sw: 1280, sh: 832, dpr: 2, stageW: 1280, stageH: 800, fs: true };
@@ -413,7 +434,7 @@ def main() -> int:
             if mac_before != {"label": "Match my screen (1280 × 800)", "disabled": False, "dotHidden": False}:
                 raise RuntimeError(f"Notched macOS fullscreen pre-match mismatch: {mac_before!r}")
 
-            cdp.evaluate("document.querySelector('#panel [data-match]').click()", session_id)
+            confirm_physical_match()
             wait_until(
                 lambda: len(mode_requests) >= 1 and cdp.evaluate("document.querySelector('#panel [data-match]')?.disabled === true", session_id),
                 lambda: f"Timed out waiting for notched macOS Match Screen POST: {match_diag()!r}",
@@ -446,7 +467,7 @@ def main() -> int:
             if win_before != {"label": "Match my screen (2560 × 1600)", "disabled": False, "dotHidden": False}:
                 raise RuntimeError(f"Notched Windows fullscreen pre-match mismatch: {win_before!r}")
 
-            cdp.evaluate("document.querySelector('#panel [data-match]').click()", session_id)
+            confirm_physical_match()
             wait_until(
                 lambda: len(mode_requests) >= 1 and cdp.evaluate("document.querySelector('#panel [data-match]')?.disabled === true", session_id),
                 lambda: f"Timed out waiting for notched Windows Match Screen POST: {match_diag()!r}",
@@ -515,7 +536,7 @@ def main() -> int:
             stale_gate = threading.Event()
             race_hooks["mode_post_gate"] = post_gate
             race_hooks["mode_post_seen"] = post_seen
-            cdp.evaluate("document.querySelector('#panel [data-match]').click()", session_id)
+            confirm_physical_match()
             if not post_seen.wait(timeout=5.0):
                 raise RuntimeError("Timed out waiting for in-flight mode POST in panel-reopen race test")
             with race_hooks["lock"]:

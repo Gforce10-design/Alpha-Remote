@@ -2,6 +2,8 @@
 
 ## Alpha Remote 1.3.1, 27 December 2026
 
+Mac build 6 monitors keyboard mapping helper completion before launch to prevent a race when the viewer closes. It also avoids starting another remap during pending restoration.
+
 The viewer separates local fitting and cropping from physical monitor changes, adds explicit confirmation for monitor adjustments, and keeps the Apple signing identity compatible across local updates. Extra tests cover Android lifecycle events and H.264 playback from the mobile host.
 
 ## Alpha Remote 1.3, 27 December 2026
