@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.2 for Windows, 27 December 2026
+
+The MinGW build embeds the supplied Common Controls manifest for Windows startup. Windows tests use an isolated fixture with no live keyboard or screen capture.
+
 ## Alpha Remote 1.3.2 for Android, 27 December 2026
 
 Mobile hosting uses Tailscale’s Android interface support and the app’s private state directory. Users can retry sharing setup after an error without leaving the screen.
