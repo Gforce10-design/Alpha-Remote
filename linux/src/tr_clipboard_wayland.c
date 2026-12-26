@@ -1,3 +1,4 @@
+#include "desktop/alpha_desktop.h"
 #include "tr_input.h"
 #include "tr_proc.h"
 
@@ -125,6 +126,27 @@ int tr_clipboard_read(char *mime_out, size_t mime_cap, uint8_t **data_out, size_
     *data_out = NULL;
     *len_out = 0;
 
+    if (alpha_desktop_x11()) {
+        const char *types[] = {"xclip","-selection","clipboard","-o","-t","TARGETS",NULL};
+        uint8_t *available = NULL;
+        size_t count = 0;
+        if (run_capture_stdout(types,1000,TR_CLIP_TYPES_CAP,&available,&count) != 0 || !available) return -1;
+        const char *target = NULL;
+        if (!mime_list_contains((const char*)available,"x-kde-passwordManagerHint")) {
+            if (mime_out && mime_cap && mime_out[0] && mime_list_contains((const char*)available,mime_out))
+                target = mime_out;
+            else if (mime_list_contains((const char*)available,"UTF8_STRING")) target = "UTF8_STRING";
+            else if (mime_list_contains((const char*)available,"image/png")) target = "image/png";
+        }
+        free(available);
+        if (!target) return -1;
+        const char *argv[] = {"xclip","-selection","clipboard","-o","-t",target,NULL};
+        int ok = run_capture_stdout(argv,TR_CLIP_TIMEOUT_MS,TR_CLIP_MAX_BYTES,data_out,len_out);
+        if (ok==0 && mime_out && mime_cap && target != mime_out)
+            snprintf(mime_out,mime_cap,"%s",strcmp(target,"UTF8_STRING")==0?"text/plain;charset=utf-8":target);
+        return ok;
+    }
+
     /* Probe advertised MIME types first */
     const char *list_argv[] = { "wl-paste", "--list-types", NULL };
     uint8_t *types_buf = NULL;
@@ -237,6 +259,12 @@ int tr_clipboard_write(const char *mime, const uint8_t *data, size_t len) {
         close(pipefd[1]);
         tr_proc_close_fds_from(3);
 
+        if (alpha_desktop_x11()) {
+            char *target = !strncmp(mime_buf,"text/plain",10) ? "UTF8_STRING" : mime_buf;
+            char *xargv[] = {"xclip","-selection","clipboard","-i","-t",target,NULL};
+            execvp(xargv[0],xargv);
+            _exit(127);
+        }
         char *argv[] = { "wl-copy", "--type", mime_buf, NULL };
         execvp(argv[0], argv);
         _exit(127);

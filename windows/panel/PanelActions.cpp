@@ -1,5 +1,6 @@
 #include "BrowserSelect.h"
 #include "PanelState.h"
+#include "NativeViewer.h"
 #include "WinFs.h"
 
 namespace panel_ui {
@@ -440,7 +441,7 @@ void connectPeer(size_t i) {
         return;
     }
     auto url = L"https://" + peers[i].dns + L":7443";
-    if (openUrl(url, /*appMode=*/true)) {
+    if (alpha::launchViewer(url) || openUrl(url, /*appMode=*/true)) {
         armCooldown(3000);
     } else {
         MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),

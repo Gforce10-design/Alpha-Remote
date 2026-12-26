@@ -16,6 +16,9 @@ pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+pkg_check_modules(DESKTOP REQUIRED IMPORTED_TARGET x11 xtst libportal gtk+-3.0
+  gstreamer-app-1.0 gstreamer-video-1.0 x264 libswscale libavutil)
+pkg_check_modules(ALPHA_WEBKIT REQUIRED IMPORTED_TARGET webkit2gtk-4.1)
 pkg_check_modules(PIPEWIRE QUIET IMPORTED_TARGET libpipewire-0.3)
 
 set(TR_WL_GENERATED_HDRS "")
@@ -124,6 +127,10 @@ set(TR_LINUX_SOURCES
   src/encoder/tr_vaapi_bitstream.c
   src/encoder/tr_vaapi_buffers.c
   src/encoder/tr_encoder.c
+  src/encoder/tr_software.c
+  src/desktop/alpha_desktop.c
+  src/desktop/hub.c
+  src/desktop/viewer.c
   src/tr_input_wayland.c
   src/tr_input_keyboard.c
   src/input/tr_input_xkb.c
@@ -166,6 +173,7 @@ if(NOT DEFINED ALPHAREMOTE_VERSION)
 endif()
 target_compile_definitions(alpharemote PRIVATE
   ALPHAREMOTE_VERSION="${ALPHAREMOTE_VERSION}"
+  ALPHA_DESKTOP_ENABLED=1
   ALPHAREMOTE_HAS_VAAPI=1
   _GNU_SOURCE
 )
@@ -186,6 +194,8 @@ target_link_libraries(alpharemote PRIVATE
   tailopus
   tailhttp
   PkgConfig::WAYLAND_CLIENT
+  PkgConfig::DESKTOP
+  PkgConfig::ALPHA_WEBKIT
   dl
   pthread
   m
@@ -449,5 +459,19 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/../tests/linux/test_tailhttp_contract.py"
         --host $<TARGET_FILE:tailhttp_test_host>
     )
+  endif()
+endif()
+
+if(BUILD_TESTING)
+  add_executable(test_desktop tests/test_desktop.c src/desktop/alpha_desktop.c src/encoder/tr_software.c)
+  target_include_directories(test_desktop PRIVATE include src)
+  target_compile_options(test_desktop PRIVATE -Wall -Wextra -Werror)
+  target_link_libraries(test_desktop PRIVATE PkgConfig::DESKTOP pthread m)
+  find_program(XVFB_RUN xvfb-run)
+  if(XVFB_RUN)
+    add_test(NAME test_desktop COMMAND ${CMAKE_COMMAND} -E env --unset=WAYLAND_DISPLAY ALPHA_TEST_ISOLATED=yes
+      ${XVFB_RUN} -a -s "-screen 0 800x600x24 -nolisten tcp" $<TARGET_FILE:test_desktop>)
+    add_test(NAME test_desktop_hub COMMAND ${XVFB_RUN} -a $<TARGET_FILE:alpharemote> --test-hub)
+    set_tests_properties(test_desktop test_desktop_hub PROPERTIES TIMEOUT 30)
   endif()
 endif()

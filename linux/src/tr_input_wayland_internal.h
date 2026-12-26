@@ -58,6 +58,7 @@ typedef struct tr_input_output {
 
 struct tr_input {
     pthread_mutex_t lock;
+    void *desktop;
 
     struct wl_display *display;
     struct wl_registry *registry;

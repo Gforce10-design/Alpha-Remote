@@ -163,6 +163,7 @@ add_executable(AlphaRemote WIN32
   host/Main.cpp
   Packaging/Icon.rc
   panel/Panel.cpp
+  panel/NativeViewer.cpp
   panel/PanelMessages.cpp
   panel/PanelLayout.cpp
   panel/PanelDraw.cpp
@@ -189,11 +190,21 @@ if(MINGW)
   target_link_libraries(AlphaRemote PRIVATE runtimeobject uuid shell32 shlwapi gdi32 oleaut32)
 endif()
 
+set(ALPHA_WEBVIEW2_SDK "" CACHE PATH "Extracted Microsoft.Web.WebView2 NuGet directory")
+if(IS_DIRECTORY "${ALPHA_WEBVIEW2_SDK}/build/native/include")
+  target_include_directories(AlphaRemote PRIVATE "${ALPHA_WEBVIEW2_SDK}/build/native/include")
+  target_compile_definitions(AlphaRemote PRIVATE ALPHA_WEBVIEW=1)
+  add_custom_command(TARGET AlphaRemote POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ALPHA_WEBVIEW2_SDK}/build/native/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:AlphaRemote>/WebView2Loader.dll"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ALPHA_WEBVIEW2_SDK}/LICENSE.txt" "$<TARGET_FILE_DIR:AlphaRemote>/WebView2-LICENSE.txt")
+endif()
 add_executable(alpharemote-cli host/cli/CliMain.c)
 tv_add_version_rc(alpharemote-cli "AlphaRemote CLI" "alpharemote" "alpharemote.com")
 target_compile_definitions(alpharemote-cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+if(MSVC)
 target_compile_options(alpharemote-cli PRIVATE /GS- /utf-8)
 target_link_options(alpharemote-cli PRIVATE /NODEFAULTLIB /ENTRY:mainCRTStartup /SUBSYSTEM:CONSOLE)
+endif()
 target_link_libraries(alpharemote-cli PRIVATE kernel32)
 set_target_properties(alpharemote-cli PROPERTIES OUTPUT_NAME "alpharemote" SUFFIX ".com")
 
@@ -202,12 +213,14 @@ add_custom_target(sync_web ALL
   COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/../web" "$<TARGET_FILE_DIR:AlphaRemote>/Web")
 
+if(MSVC)
 add_executable(AlphaRemote.Setup WIN32 Packaging/Icon.rc installer/SetupBootstrap.c installer/LzmaBcj.c installer/TarUnpack.c installer/app.manifest)
 tv_add_version_rc(AlphaRemote.Setup "AlphaRemote Setup" "AlphaRemote.Setup" "AlphaRemote-Setup.exe")
 target_compile_options(AlphaRemote.Setup PRIVATE /O1 /GS- /utf-8)
 target_compile_definitions(AlphaRemote.Setup PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 target_link_options(AlphaRemote.Setup PRIVATE /NODEFAULTLIB /ENTRY:wWinMainCRTStartup /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF=10 /INCREMENTAL:NO)
 target_link_libraries(AlphaRemote.Setup PRIVATE kernel32 user32)
+endif()
 
 option(ALPHAREMOTE_HTTP_TESTS "Build isolated raw TCP HTTP contract fixture" OFF)
 if(ALPHAREMOTE_HTTP_TESTS)

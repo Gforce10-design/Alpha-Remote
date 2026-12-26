@@ -84,7 +84,7 @@ std::vector<TailnetPeer> availableDesktops(
         if (!connect) return std::nullopt;
         const auto started = std::chrono::steady_clock::now();
         auto response = requestOnConnection(connect, name, L"/api/device", false);
-        if (response.isObject() && response.root().str("service") == "alpharemote") {
+        if (response.isObject() && response.root().str("service") == "alpharemote" && response.root().boolean("ready", false)) {
             double elapsedMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - started).count();
             bool viewing = response.root().boolean("viewing", false);

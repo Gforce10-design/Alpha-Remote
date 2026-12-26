@@ -1,3 +1,4 @@
+#include "desktop/alpha_desktop.h"
 #include "tr_capture.h"
 #include "PasswordAuth.h"
 #include "panel/tr_panel_state.h"
@@ -46,9 +47,17 @@ static bool dir_has_index(const char *dir) {
 }
 
 static void resolve_default_web_dir(char *out, size_t cap) {
+    char path[PATH_MAX];
+    ssize_t n = readlink("/proc/self/exe",path,sizeof(path)-1);
+    if (n>0) {
+        path[n]=0;
+        char *end=strrchr(path,'/');
+        if (end && (size_t)(end-path)+5 < sizeof path) {
+            strcpy(end, "/web");
+            if (dir_has_index(path)) { snprintf(out,cap,"%s",path);return; }
+        }
+    }
     const char *candidates[] = {
-        "web",
-        "../web",
         "/usr/share/alpharemote/web",
         "/usr/local/share/alpharemote/web",
     };
@@ -65,7 +74,7 @@ static void print_help(void) {
     printf(
         "AlphaRemote %s (Linux / Omarchy native host)\n\n"
         "Usage:\n"
-        "  alpharemote                  Open the native Wayland Hub UI (or 'up' when headless)\n"
+        "  alpharemote                  Open the Alpha Remote desktop panel\n"
         "  alpharemote panel [options]  Open the native Wayland / Omarchy Hub UI\n"
         "  alpharemote up [options]     Start the AlphaRemote host server\n"
         "  alpharemote password         Set or change the remote password on this host\n"
@@ -548,6 +557,11 @@ static int cmd_up(int argc, char **argv) {
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
 
+    if (!alpha_desktop_open()) {
+        fputs("No shared desktop. Start Alpha Remote in the graphical session and allow desktop sharing.\n",stderr);
+        return 1;
+    }
+    atexit(alpha_desktop_close);
     tr_host_t *host = tr_host_create(&cfg);
     if (!host) {
         fprintf(stderr, "Failed to initialize AlphaRemote host\n");
@@ -564,14 +578,12 @@ static int cmd_up(int argc, char **argv) {
            cfg.direct_mode ? "0.0.0.0" : "127.0.0.1",
            (unsigned)tr_host_http_port(host));
     printf("  Viewer URL: %s\n", tr_host_url(host));
-    if (cfg.direct_mode) {
-        printf("  Auth Token: %s\n", tr_host_direct_token(host));
-    }
     printf("Press Ctrl+C to stop.\n");
     fflush(stdout);
 
     struct timespec ts = { .tv_sec = 0, .tv_nsec = 200000000L };
-    while (!g_stop) {
+    while (!g_stop && alpha_desktop_active()) {
+        alpha_desktop_poll();
         nanosleep(&ts, NULL);
     }
 
@@ -648,13 +660,18 @@ static int cmd_panel(int argc, char **argv) {
     return tr_panel_run(&cfg);
 }
 
+extern int alpha_hub(bool smoke);
+extern int alpha_viewer(const char *url);
 int main(int argc, char **argv) {
+    if (argc==3 && !strcmp(argv[1],"--viewer")) return alpha_viewer(argv[2]);
+    if (argc==2 && !strcmp(argv[1],"--test-hub")) return alpha_hub(true);
+    if (argc==2 && !strcmp(argv[1],"hub")) return alpha_hub(false);
     if (argc < 2) {
         const char *wl = getenv("WAYLAND_DISPLAY");
-        if (wl && wl[0] != '\0') {
-            return cmd_panel(0, NULL);
-        }
-        return cmd_up(0, NULL);
+        if (wl && wl[0] && getenv("HYPRLAND_INSTANCE_SIGNATURE")) return cmd_panel(0, NULL);
+        if (wl || getenv("DISPLAY")) return alpha_hub(false);
+        print_help();
+        return 0;
     }
     if (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-v") == 0) {
         printf("alpharemote %s (%s)\n", ALPHAREMOTE_VERSION, detect_platform_tag(NULL));

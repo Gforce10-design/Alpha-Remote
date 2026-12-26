@@ -23,6 +23,7 @@ struct tailhttp_conn {
     tailhttp_server_t *srv;
 };
 
+#define TAILHTTP_MAX_CONNS 64
 struct tailhttp_server {
     char bind_addr[64];
     uint16_t port;
@@ -32,6 +33,11 @@ struct tailhttp_server {
     tailhttp_is_streaming_cb is_streaming;
     void *userdata;
     pthread_t accept_thread;
+    pthread_mutex_t jobs_lock;
+    pthread_cond_t jobs_available;
+    pthread_t workers[TAILHTTP_MAX_CONNS];
+    tailhttp_conn_t *queue[TAILHTTP_MAX_CONNS];
+    unsigned worker_count, queued, head;
     bool started;
     atomic_bool running;
     atomic_int active_conns;

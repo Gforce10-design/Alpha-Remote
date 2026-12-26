@@ -1,3 +1,4 @@
+#include "desktop/alpha_desktop.h"
 #include "tr_input_keymap.h"
 #include "tr_input_wayland_internal.h"
 
@@ -370,6 +371,12 @@ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods)
     }
 
     const uint32_t keycode = dom_code_to_evdev(dom_code);
+    if (in->desktop) {
+        pthread_mutex_lock(&in->lock);
+        alpha_key(in->desktop,keycode,down);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     if (keycode == 0) {
         return;
     }

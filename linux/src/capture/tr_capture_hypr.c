@@ -1,3 +1,4 @@
+#include "desktop/alpha_desktop.h"
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -123,7 +124,7 @@ static void *capture_thread_main(void *arg) {
 
     if (!tr_capture_open_wayland(cap)) {
         atomic_store(&cap->active, false);
-        tr_capture_release_cursor_hide(cap);
+        if (!alpha_desktop_external()) tr_capture_release_cursor_hide(cap);
         return NULL;
     }
 
@@ -142,7 +143,7 @@ static void *capture_thread_main(void *arg) {
     if (pthread_create(&cap->worker_thread, NULL, encode_worker_main, cap) != 0) {
         tr_capture_close_wayland(cap);
         atomic_store(&cap->active, false);
-        tr_capture_release_cursor_hide(cap);
+        if (!alpha_desktop_external()) tr_capture_release_cursor_hide(cap);
         return NULL;
     }
     cap->worker_started = true;
@@ -365,7 +366,7 @@ exit_loop:
     stop_encode_worker(cap);
     tr_capture_close_wayland(cap);
     atomic_store(&cap->active, false);
-    tr_capture_release_cursor_hide(cap);
+    if (!alpha_desktop_external()) tr_capture_release_cursor_hide(cap);
     return NULL;
 }
 
@@ -425,15 +426,15 @@ int tr_capture_start(tr_capture_t *cap) {
     if (!cap || cap->started) {
         return -1;
     }
-    tr_capture_wake_dpms();
+    if (!alpha_desktop_external()) tr_capture_wake_dpms();
     atomic_store(&cap->stop_req, false);
     atomic_store(&cap->active, true);
-    if (pthread_create(&cap->thread, NULL, capture_thread_main, cap) != 0) {
+    if (pthread_create(&cap->thread, NULL, alpha_desktop_external() ? alpha_stream : capture_thread_main, cap) != 0) {
         atomic_store(&cap->active, false);
         return -1;
     }
     cap->started = true;
-    tr_capture_sync_cursor_hide(cap);
+    if (!alpha_desktop_external()) tr_capture_sync_cursor_hide(cap);
     return 0;
 }
 
@@ -446,7 +447,7 @@ void tr_capture_stop(tr_capture_t *cap) {
     wake_capture_thread(cap);
     pthread_join(cap->thread, NULL);
     cap->started = false;
-    tr_capture_release_cursor_hide(cap);
+    if (!alpha_desktop_external()) tr_capture_release_cursor_hide(cap);
 }
 
 void tr_capture_set_show_cursor(tr_capture_t *cap, bool show) {
@@ -454,7 +455,7 @@ void tr_capture_set_show_cursor(tr_capture_t *cap, bool show) {
         return;
     }
     bool changed = (atomic_exchange(&cap->show_cursor, show) != show);
-    tr_capture_sync_cursor_hide(cap);
+    if (!alpha_desktop_external()) tr_capture_sync_cursor_hide(cap);
     if (changed) {
         atomic_store(&cap->cursor_dirty, true);
         wake_capture_thread(cap);
@@ -484,7 +485,7 @@ void tr_capture_destroy(tr_capture_t *cap) {
         return;
     }
     tr_capture_stop(cap);
-    tr_capture_release_cursor_hide(cap);
+    if (!alpha_desktop_external()) tr_capture_release_cursor_hide(cap);
     if (cap->wake_fd >= 0) {
         close(cap->wake_fd);
         cap->wake_fd = -1;

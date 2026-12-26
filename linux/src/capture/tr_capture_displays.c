@@ -3,6 +3,9 @@
 #endif
 
 #include "tr_capture_internal.h"
+#ifdef ALPHA_DESKTOP_ENABLED
+#include "desktop/alpha_desktop.h"
+#endif
 #include "tr_json.h"
 #include "util/tr_hypr.h"
 
@@ -25,6 +28,9 @@ int tr_capture_list_displays(tr_display_t *out, int max_out) {
         return -1;
     }
 
+#ifdef ALPHA_DESKTOP_ENABLED
+    if (alpha_desktop_external()) return alpha_desktop_list(out);
+#endif
     const char *argv[] = {"hyprctl", "-j", "monitors", NULL};
     char *json = NULL;
     size_t json_len = 0;

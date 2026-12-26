@@ -106,7 +106,7 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
             continue;
         }
         const char *svc = tr_jv_str(tr_jv_get(root, "service"), "");
-        if (strcmp(svc, "alpharemote") != 0) {
+        if (strcmp(svc, "alpharemote") != 0 || !tr_jv_bool(tr_jv_get(root,"ready"),false)) {
             tr_json_free(root);
             continue;
         }
@@ -240,6 +240,10 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
         qsort(out_peers, out_count, sizeof(tr_panel_peer_t), compare_panel_peers);
     }
     return out_count;
+}
+
+size_t alpha_discover_peers(tr_panel_peer_t *peers, size_t size) {
+    return probe_peers_discover(NULL,peers,size);
 }
 
 static void merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fresh, size_t fresh_count) {

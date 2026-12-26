@@ -371,6 +371,10 @@ bool tr_panel_post_local_direct(uint16_t port, const char *json_body, tr_panel_s
     return true;
 }
 
+bool alpha_local_status(uint16_t port, tr_panel_state_t *state) {
+    return fetch_local_status_port(port, state);
+}
+
 static void populate_mock_peers(tr_panel_state_t *st) {
     st->peer_count = 3;
     memset(st->peers, 0, 3 * sizeof(tr_panel_peer_t));

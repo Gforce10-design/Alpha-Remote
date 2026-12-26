@@ -56,11 +56,21 @@ static const tr_encoder_ops_t k_vaapi_ops = {
 };
 #endif
 
+extern void *alpha_h264_create(const tr_encoder_cfg_t *, tr_packet_cb, void *);
+extern int alpha_h264_encode(void *, const tr_frame_t *, bool);
+extern int alpha_h264_rate(void *, uint32_t);
+extern void alpha_h264_destroy(void *);
+static const char *software_name(const void *ctx) { (void)ctx; return "x264"; }
+static const tr_encoder_ops_t k_cpu = {
+    .create=alpha_h264_create, .encode=alpha_h264_encode, .set_bitrate=alpha_h264_rate,
+    .backend_name=software_name, .destroy=alpha_h264_destroy,
+};
 static const tr_encoder_ops_t *const k_backends[] = {
     &k_nvenc_ops,
 #ifdef ALPHAREMOTE_HAS_VAAPI
     &k_vaapi_ops,
 #endif
+    &k_cpu,
 };
 
 struct tr_encoder {
@@ -139,6 +149,8 @@ void tr_encoder_probe(tr_encoder_probe_t *out) {
         return;
     }
 #endif
+    out->backend = "x264";
+    out->h264 = true;
 }
 
 void tr_encoder_destroy(tr_encoder_t *enc) {

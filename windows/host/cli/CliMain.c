@@ -23,7 +23,11 @@ static const wchar_t* skipArg0(const wchar_t* p) {
     return p;
 }
 
+#ifdef __MINGW32__
+int main(void) {
+#else
 void mainCRTStartup(void) {
+#endif
     wchar_t exePath[MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, exePath, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) ExitProcess(1);

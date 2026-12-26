@@ -3,6 +3,7 @@
 #include "cli/Cli.h"
 #include "Firewall.h"
 #include "Host.h"
+#include "NativeViewer.h"
 #include "I18n.h"
 #include "Json.h"
 #include "Service.h"
@@ -184,7 +185,7 @@ HANDLE acquireTrayMutexWithHandoff(bool serviceMode, bool managedService, bool o
                 if (sr.status == tv::ServiceStartStatus::Failed && !sr.error.empty()) {
                     std::wstring text = tv::i18n::toWide(sr.error);
                     OutputDebugStringW(text.c_str());
-                    MessageBoxW(nullptr, text.c_str(), L"AlphaRemote", MB_ICONWARNING);
+                    MessageBoxW(nullptr, text.c_str(), L"Alpha Remote", MB_ICONWARNING);
                 }
                 if (sr.status == tv::ServiceStartStatus::AlreadyRunning ||
                     sr.status == tv::ServiceStartStatus::Started) {
@@ -235,7 +236,7 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
             startupWarningText.clear();
         }
         if (!quitting && !text.empty()) {
-            MessageBoxW(window, text.c_str(), L"AlphaRemote", MB_ICONWARNING);
+            MessageBoxW(window, text.c_str(), L"Alpha Remote", MB_ICONWARNING);
         }
         return 0;
     }
@@ -283,6 +284,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     {
         int wargc = 0;
         if (LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc)) {
+            if (wargc == 3 && std::wstring_view(wargv[1]) == L"--viewer") {
+                std::wstring target = wargv[2];
+                LocalFree(wargv);
+                return alpha::runViewer(instance, target);
+            }
             if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--read-clipboard-files") {
                 LocalFree(wargv);
                 return tv::Transfer::runReadClipboardFilesHelper();
@@ -365,7 +371,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         if (hostSingle) CloseHandle(hostSingle);
         return 0;
     }
-    tv::ensureDefaultLaunchAtLogin();
+    // Opt in from the desktop panel. A portable launch does not change login settings.
 
     taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
     WNDCLASSW wc{};
@@ -379,7 +385,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     }
     icon.hWnd = window; icon.uID = 1; icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     icon.uCallbackMessage = tray; icon.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
-    wcscpy_s(icon.szTip,L"AlphaRemote");
+    wcscpy_s(icon.szTip,L"Alpha Remote");
     Shell_NotifyIconW(NIM_ADD, &icon);
     stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     int result = 0;
@@ -394,7 +400,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
             if (!tv::serve(false, quitting, nullptr, nullptr, nullptr, &err)) {
                 std::wstring text = tv::i18n::toWide(err);
                 OutputDebugStringW(text.c_str());
-                MessageBoxW(nullptr, text.c_str(), L"AlphaRemote", MB_ICONERROR);
+                MessageBoxW(nullptr, text.c_str(), L"Alpha Remote", MB_ICONERROR);
                 result = 1;
             }
             PostMessageW(window,WM_CLOSE,0,0);

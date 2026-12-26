@@ -1,3 +1,4 @@
+#include "desktop/alpha_desktop.h"
 #include "tr_host_internal.h"
 #include "tr_settings.h"
 #include "wol/tr_wol.h"
@@ -52,7 +53,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_kv_str(&jb, "url", host->url);
     tr_jb_kv_bool(&jb, "passwordSet", tr_auth_has_password(host->auth));
     tr_jb_kv_bool(&jb, "screenRecording", disp_count > 0);
-    tr_jb_kv_bool(&jb, "accessibility", true);
+    tr_jb_kv_bool(&jb, "accessibility", host->input != NULL);
 
     tr_jb_kv_arr_begin(&jb, "codecs");
     if (hevc) tr_jb_str(&jb, "H265");
@@ -76,9 +77,9 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_kv_str(&jb, "networkError", host->ts.error);
     tr_jb_kv_bool(&jb, "launchAtLogin", false);
     tr_jb_kv_bool(&jb, "remoteUnlock", false);
-    tr_jb_kv_bool(&jb, "displayModes", true);
-    tr_jb_kv_bool(&jb, "virtualDisplays", true);
-    tr_jb_kv_bool(&jb, "virtualDisplayDriverInstalled", true);
+    tr_jb_kv_bool(&jb, "displayModes", !alpha_desktop_external());
+    tr_jb_kv_bool(&jb, "virtualDisplays", !alpha_desktop_external());
+    tr_jb_kv_bool(&jb, "virtualDisplayDriverInstalled", !alpha_desktop_external());
 
     tr_jb_kv_arr_begin(&jb, "sessions");
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {

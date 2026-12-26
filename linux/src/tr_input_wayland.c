@@ -1,3 +1,4 @@
+#include "desktop/alpha_desktop.h"
 #include "tr_input_wayland_internal.h"
 /* Linux evdev mouse button codes (<linux/input-event-codes.h>) */
 enum {
@@ -400,6 +401,11 @@ tr_input_t *tr_input_create_for_display(const char *display_id) {
         return NULL;
     }
 
+    if (alpha_desktop_external()) {
+        in->desktop = alpha_controls_new();
+        if (!in->desktop) { pthread_mutex_destroy(&in->lock); free(in); return NULL; }
+        return in;
+    }
     in->display = wl_display_connect(NULL);
     if (!in->display) {
         pthread_mutex_destroy(&in->lock);
@@ -476,6 +482,12 @@ void tr_input_destroy(tr_input_t *in) {
         return;
     }
 
+    if (in->desktop) {
+        alpha_controls_close(in->desktop);
+        pthread_mutex_destroy(&in->lock);
+        free(in);
+        return;
+    }
     tr_input_release_all(in);
 
     pthread_mutex_lock(&in->lock);
@@ -546,6 +558,12 @@ void tr_input_destroy(tr_input_t *in) {
 }
 
 void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
+    if (in && in->desktop) {
+        pthread_mutex_lock(&in->lock);
+        alpha_move(in->desktop, norm_x, norm_y);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -571,6 +589,12 @@ void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
 }
 
 void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
+    if (in && in->desktop) {
+        pthread_mutex_lock(&in->lock);
+        alpha_button(in->desktop, button_index, down);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     if (!in || button_index > 4u) {
         return;
     }
@@ -601,6 +625,12 @@ void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
 }
 
 void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
+    if (in && in->desktop) {
+        pthread_mutex_lock(&in->lock);
+        alpha_scroll(in->desktop,dx,dy);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -639,6 +669,15 @@ void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
 
 void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase,
                       bool has_pos, double norm_x, double norm_y, double amount) {
+    if (in && in->desktop) {
+        pthread_mutex_lock(&in->lock);
+        if (has_pos) alpha_move(in->desktop,norm_x,norm_y);
+        if (phase == TR_MAGNIFY_BEGIN) alpha_key(in->desktop,29,true);
+        if (phase == TR_MAGNIFY_CHANGE) alpha_scroll(in->desktop,0,-amount*300);
+        if (phase == TR_MAGNIFY_END) alpha_key(in->desktop,29,false);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -690,6 +729,12 @@ void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase,
 }
 
 void tr_input_release_all(tr_input_t *in) {
+    if (in && in->desktop) {
+        pthread_mutex_lock(&in->lock);
+        alpha_controls_release(in->desktop);
+        pthread_mutex_unlock(&in->lock);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -751,6 +796,7 @@ void tr_input_release_all(tr_input_t *in) {
 }
 
 void tr_input_set_idle_inhibit(tr_input_t *in, bool active) {
+    if (in && in->desktop) return;
     if (!in) {
         return;
     }

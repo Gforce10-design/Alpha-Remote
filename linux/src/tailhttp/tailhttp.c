@@ -41,8 +41,7 @@ static int wait_for_request_bytes(tailhttp_conn_t *conn, int timeout_ms) {
     return 0;
 }
 
-static void *conn_worker(void *arg) {
-    tailhttp_conn_t *conn = (tailhttp_conn_t *)arg;
+static void serve_connection(tailhttp_conn_t *conn) {
     tailhttp_server_t *srv = conn->srv;
 
     sigset_t pipe_mask;
@@ -137,11 +136,59 @@ static void *conn_worker(void *arg) {
     free(conn->rx_buf);
     free(conn);
     atomic_fetch_sub(&srv->active_conns, 1);
-    return NULL;
+}
+
+/* Reuse a worker after each connection. Grow only with concurrent traffic,
+ * preserving the existing connection limit and avoiding one thread per GET. */
+static void *pool_worker(void *arg) {
+    tailhttp_server_t *srv = arg;
+    for (;;) {
+        pthread_mutex_lock(&srv->jobs_lock);
+        while (!srv->queued && atomic_load(&srv->running))
+            pthread_cond_wait(&srv->jobs_available, &srv->jobs_lock);
+        if (!srv->queued) {
+            pthread_mutex_unlock(&srv->jobs_lock);
+            return NULL;
+        }
+        tailhttp_conn_t *conn = srv->queue[srv->head];
+        srv->head = (srv->head + 1) % TAILHTTP_MAX_CONNS;
+        srv->queued--;
+        pthread_mutex_unlock(&srv->jobs_lock);
+        serve_connection(conn);
+    }
+}
+
+static bool dispatch_connection(tailhttp_server_t *srv, tailhttp_conn_t *conn) {
+    pthread_mutex_lock(&srv->jobs_lock);
+    if (!atomic_load(&srv->running) || srv->queued >= TAILHTTP_MAX_CONNS) {
+        pthread_mutex_unlock(&srv->jobs_lock);
+        return false;
+    }
+    unsigned count = (unsigned)atomic_fetch_add(&srv->active_conns, 1) + 1;
+    if (count > srv->worker_count && srv->worker_count < TAILHTTP_MAX_CONNS) {
+        if (!pthread_create(&srv->workers[srv->worker_count], NULL, pool_worker, srv)) {
+            ++srv->worker_count;
+        } else if (!srv->worker_count) {
+            atomic_fetch_sub(&srv->active_conns, 1);
+            pthread_mutex_unlock(&srv->jobs_lock);
+            return false;
+        }
+    }
+    srv->queue[(srv->head + srv->queued) % TAILHTTP_MAX_CONNS] = conn;
+    srv->queued++;
+    pthread_cond_signal(&srv->jobs_available);
+    pthread_mutex_unlock(&srv->jobs_lock);
+    return true;
 }
 
 static void *accept_loop(void *arg) {
     tailhttp_server_t *srv = (tailhttp_server_t *)arg;
+    // Prepare the first four workers for the viewer's HTML, modules, stylesheet
+    // and status request. Further concurrency grows lazily up to the same cap.
+    while (srv->worker_count < 4 && atomic_load(&srv->running)) {
+        if (pthread_create(&srv->workers[srv->worker_count], NULL, pool_worker, srv)) break;
+        ++srv->worker_count;
+    }
     struct pollfd pfds[2];
     pfds[0].fd = srv->listen_fd;
     pfds[0].events = POLLIN;
@@ -196,18 +243,11 @@ static void *accept_loop(void *arg) {
                 conn->peer_port = ntohs(s6->sin6_port);
             }
 
-            atomic_fetch_add(&srv->active_conns, 1);
-            pthread_t th;
-            pthread_attr_t attr;
-            pthread_attr_init(&attr);
-            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-            if (pthread_create(&th, &attr, conn_worker, conn) != 0) {
-                atomic_fetch_sub(&srv->active_conns, 1);
+            if (!dispatch_connection(srv, conn)) {
                 close(cfd);
                 free(conn->rx_buf);
                 free(conn);
             }
-            pthread_attr_destroy(&attr);
         }
     }
     return NULL;
@@ -226,6 +266,12 @@ tailhttp_server_t *tailhttp_create(const tailhttp_config_t *cfg) {
     srv->on_request = cfg->on_request;
     srv->is_streaming = cfg->is_streaming;
     srv->userdata = cfg->userdata;
+    if (pthread_mutex_init(&srv->jobs_lock, NULL)) { free(srv); return NULL; }
+    if (pthread_cond_init(&srv->jobs_available, NULL)) {
+        pthread_mutex_destroy(&srv->jobs_lock);
+        free(srv);
+        return NULL;
+    }
     atomic_init(&srv->running, false);
     atomic_init(&srv->active_conns, 0);
     return srv;
@@ -291,10 +337,12 @@ void tailhttp_stop(tailhttp_server_t *srv) {
         (void)ign;
     }
     pthread_join(srv->accept_thread, NULL);
-    while (atomic_load(&srv->active_conns) > 0) {
-        struct timespec ts = { .tv_sec = 0, .tv_nsec = 5000000L };
-        nanosleep(&ts, NULL);
-    }
+    pthread_mutex_lock(&srv->jobs_lock);
+    pthread_cond_broadcast(&srv->jobs_available);
+    pthread_mutex_unlock(&srv->jobs_lock);
+    for (unsigned i = 0; i < srv->worker_count; i++) pthread_join(srv->workers[i], NULL);
+    srv->worker_count = 0;
+    srv->head = 0;
     srv->started = false;
     if (srv->listen_fd >= 0) {
         close(srv->listen_fd);
@@ -313,6 +361,8 @@ void tailhttp_stop(tailhttp_server_t *srv) {
 void tailhttp_destroy(tailhttp_server_t *srv) {
     if (!srv) return;
     tailhttp_stop(srv);
+    pthread_cond_destroy(&srv->jobs_available);
+    pthread_mutex_destroy(&srv->jobs_lock);
     free(srv);
 }
 

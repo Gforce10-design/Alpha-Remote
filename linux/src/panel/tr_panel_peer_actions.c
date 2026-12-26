@@ -39,8 +39,10 @@ static bool has_flatpak_app_cb(const char *app_id, void *ctx) {
     return tr_panel_flatpak_app_installed(app_id);
 }
 
-static void launch_peer_url(const char *url) {
-    if (!is_valid_http_url(url)) return;
+extern bool alpha_launch_viewer(const char *url);
+void alpha_open_peer(const char *url) {
+    if (!is_valid_http_url(url) || strncmp(url,"https://",8)) return;
+    if (alpha_launch_viewer(url)) return;
     char url_buf[300];
     snprintf(url_buf, sizeof(url_buf), "%s", url);
 
@@ -245,7 +247,7 @@ void tr_panel_action_peer_click(tr_wl_panel_t *p, int idx) {
     if (peer->online && peer->url[0]) {
         if (now < peer->connecting_until_ms) return;
         peer->connecting_until_ms = now + 2200;
-        launch_peer_url(peer->url);
+        alpha_open_peer(peer->url);
         p->dirty = true;
     } else if (!peer->online && peer->can_wake) {
         if (now < peer->waking_until_ms || p->wake_thread_active) return;
