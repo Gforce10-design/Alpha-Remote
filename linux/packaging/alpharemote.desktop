@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Alpha Remote
+Comment=Connect to devices and share your screen over Tailscale
+Comment[ko]=Tailscale에서 다른 기기에 접속하거나 내 화면을 공유합니다
+Exec=/usr/bin/alpharemote hub
+Icon=alpharemote
+Terminal=false
+Categories=Network;RemoteAccess;

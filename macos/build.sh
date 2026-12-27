@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 
 configuration=${CONFIGURATION:-release}
-ui_test=${COKACREMOTE_UI_TEST:-0}
+ui_test=${ALPHAREMOTE_UI_TEST:-0}
 for arg in "$@"; do
     case "$arg" in
         --release) configuration=release ;;
@@ -15,6 +15,9 @@ for arg in "$@"; do
             ;;
     esac
 done
+if ! xcrun --show-sdk-version >/dev/null 2>&1; then
+    export SDKROOT="$(xcodebuild -version -sdk macosx Path)"
+fi
 sdk_version=$(xcrun --show-sdk-version)
 arch=${ARCH:-$(uname -m)}
 build_flags=(
@@ -22,9 +25,9 @@ build_flags=(
 )
 if [[ "$configuration" == "release" ]]; then
     export TAILRTC_DTLS_SERVER_ONLY=1
-    build_flags+=(-Xswiftc -DCOKACREMOTE_RELEASE_APP -Xswiftc -Osize -Xswiftc -whole-module-optimization -Xswiftc -Xfrontend -Xswiftc -enable-single-module-llvm-emission -Xswiftc -Xfrontend -Xswiftc -disable-reflection-metadata -Xswiftc -Xfrontend -Xswiftc -disable-async-frame-push-pop-metadata -Xswiftc -enforce-exclusivity=unchecked -Xcc -Oz -Xcc -flto=thin -Xcc -ffunction-sections -Xcc -fdata-sections -Xcc -fno-unwind-tables -Xcc -fno-asynchronous-unwind-tables -Xlinker -dead_strip -Xlinker -dead_strip_dylibs -Xlinker -no_exported_symbols -Xlinker -no_function_starts -Xlinker -no_compact_unwind -Xlinker -merge_zero_fill_sections)
+    build_flags+=(-Xswiftc -DALPHAREMOTE_RELEASE_APP -Xswiftc -Osize -Xswiftc -whole-module-optimization -Xswiftc -Xfrontend -Xswiftc -enable-single-module-llvm-emission -Xswiftc -Xfrontend -Xswiftc -disable-reflection-metadata -Xswiftc -Xfrontend -Xswiftc -disable-async-frame-push-pop-metadata -Xswiftc -enforce-exclusivity=unchecked -Xcc -Oz -Xcc -flto=thin -Xcc -ffunction-sections -Xcc -fdata-sections -Xcc -fno-unwind-tables -Xcc -fno-asynchronous-unwind-tables -Xlinker -dead_strip -Xlinker -dead_strip_dylibs -Xlinker -no_exported_symbols -Xlinker -no_function_starts -Xlinker -no_compact_unwind -Xlinker -merge_zero_fill_sections)
     if [[ "$ui_test" == "1" ]]; then
-        build_flags+=(-Xswiftc -DCOKACREMOTE_UI_TEST)
+        build_flags+=(-Xswiftc -DALPHAREMOTE_UI_TEST)
     fi
     swift_frontend_help="$(swiftc -frontend -help-hidden 2>/dev/null || true)"
     for flag in \
@@ -67,36 +70,35 @@ if [[ "$configuration" == "release" ]]; then
     fi
     rm -rf "$ld_probe_dir"
 fi
-export COKACREMOTE_SKIP_WEBRTC=1
-swift build -c "$configuration" --arch "$arch" --product CokacRemote "${build_flags[@]}"
+export ALPHAREMOTE_SKIP_WEBRTC=1
+swift build -c "$configuration" --arch "$arch" --product AlphaRemote "${build_flags[@]}"
 products=$(swift build -c "$configuration" --arch "$arch" --show-bin-path)
-app="$PWD/.build/CokacRemote.app"
+app="$PWD/.build/Alpha Remote.app"
 
 rm -rf "$app/Contents/Frameworks"
-mkdir -p "$app/Contents/"{MacOS,Resources,Library/LaunchDaemons}
+mkdir -p "$app/Contents/"{MacOS,Resources}
 cp Packaging/Info.plist "$app/Contents/Info.plist"
 rm -f "$app/Contents/Resources/Assets.car"
-cp Packaging/CokacRemote.icns "$app/Contents/Resources/"
+cp Packaging/AlphaRemote.icns "$app/Contents/Resources/"
 # Every copy of the app carries its license and notices (AGPL-3.0 sections 4 to 6).
 cp ../LICENSE ../NOTICE.md ../THIRD_PARTY_LICENSES.md "$app/Contents/Resources/"
-# Only to unregister the daemon of versions up to 1.4.8 (see OldRootParts.swift).
-cp Packaging/com.cokacdir.cokacremote.daemon.plist "$app/Contents/Library/LaunchDaemons/"
-cp "$products/CokacRemote" "$app/Contents/MacOS/"
+cp "$products/AlphaRemote" "$app/Contents/MacOS/"
 rsync -a --delete ../web/ "$app/Contents/Resources/Web/"
 
 if [[ "$configuration" == "release" ]]; then
-    # Served dynamically (180x180 PNG cached from CokacRemote.icns) by Server.swift.
+    # Served dynamically (180x180 PNG cached from AlphaRemote.icns) by Server.swift.
     rm -f "$app/Contents/Resources/Web/icon-180.png"
     python3 ../scripts/minify-web.py "$app/Contents/Resources/Web"
-    strip -N "$app/Contents/MacOS/CokacRemote"
+    strip -N "$app/Contents/MacOS/AlphaRemote"
 fi
+python3 ../scripts/source-archive.py "$app/Contents/Resources/Web/source.zip"
 
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
     identity=$SIGN_IDENTITY
 else
     identities=$(security find-identity -v -p codesigning)
     identity=""
-    for installed in "$HOME/Applications/CokacRemote.app" "/Applications/CokacRemote.app"; do
+    for installed in "$HOME/Applications/Alpha Remote.app" "/Applications/Alpha Remote.app"; do
         if [[ -d "$installed" ]]; then
             installed_auth=$(codesign -dvv "$installed" 2>&1 | awk -F= '/^Authority=/{print $2; exit}')
             if [[ -n "$installed_auth" ]] && grep -Fq "\"$installed_auth\"" <<< "$identities"; then

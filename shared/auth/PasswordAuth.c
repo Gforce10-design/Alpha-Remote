@@ -18,13 +18,20 @@ static uint64_t seconds_now(void) { return GetTickCount64() / 1000; }
 #else
 #include <pthread.h>
 #include <unistd.h>
-#ifdef __APPLE__
+#if defined(__APPLE__) && __has_include(<sys/random.h>)
 #include <sys/random.h> // macOS declares getentropy() here, not in <unistd.h>
 #endif
 typedef pthread_mutex_t auth_lock;
 #define LOCK(a) pthread_mutex_lock(&(a)->lock)
 #define UNLOCK(a) pthread_mutex_unlock(&(a)->lock)
-static bool random_bytes(unsigned char *p, size_t n) { return getentropy(p, n) == 0; }
+static bool random_bytes(unsigned char *p, size_t n) {
+#if defined(__APPLE__) && !__has_include(<sys/random.h>)
+    arc4random_buf(p, n);
+    return true;
+#else
+    return getentropy(p, n) == 0;
+#endif
+}
 static uint64_t seconds_now(void) {
     struct timespec ts;
 #ifdef __APPLE__
@@ -36,12 +43,17 @@ static uint64_t seconds_now(void) {
 }
 #endif
 
+#ifdef ALPHA_AUTH_TEST_CLOCK
+extern uint64_t alpha_test_now(void);
+#define seconds_now() alpha_test_now()
+#endif
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define SESSION_IDLE 120
 #define SESSION_LIMIT (12 * 3600)
 
 typedef struct {
     uint64_t id, issued, last, download_until;
+    unsigned lifetime;
     char peer[64], token[65], download[65];
 } grant;
 typedef struct {
@@ -116,8 +128,22 @@ bool tr_auth_has_password(tr_auth *a) {
     return set;
 }
 
+// Only an authenticated, in-memory app session may survive a suspended
+// WebView. A dormant video stream still expires after the original idle limit.
+static bool usable(const grant *g, uint64_t now) {
+    if (!g->id || now < g->issued || now - g->issued >= SESSION_LIMIT) return false;
+    if (!g->lifetime) return now - g->last < SESSION_IDLE;
+    return now - g->issued < g->lifetime;
+}
 static bool live(const grant *g, uint64_t now) {
-    return g->id && now - g->last < SESSION_IDLE && now - g->issued < SESSION_LIMIT;
+    return usable(g, now) && now - g->last < SESSION_IDLE;
+}
+static unsigned selected_lifetime(const char *value) {
+    if (!value || !*value) return 0;
+    static const char *choices[] = {"300","900","3600","14400","43200"};
+    for (size_t i=0; i<COUNT(choices); ++i)
+        if (!strcmp(value, choices[i])) return (unsigned)atoi(choices[i]);
+    return 0;
 }
 
 bool tr_auth_live(tr_auth *a, uint64_t id) {
@@ -176,7 +202,9 @@ static int reject(tr_auth_reply *out, int status, const char *code) {
     return status;
 }
 
-static int login(tr_auth *a, const char *peer, const char *body, size_t len, tr_auth_reply *out) {
+static int login(tr_auth *a, const char *peer, const char *body, size_t len, const char *lifetime, tr_auth_reply *out) {
+    unsigned selected = selected_lifetime(lifetime);
+    if (lifetime && *lifetime && !selected) return reject(out,400,"password-duration");
     uint64_t now = seconds_now();
     failures *f = limit_for(a, peer);
     uint64_t until = f->until > a->global.until ? f->until : a->global.until;
@@ -207,13 +235,14 @@ static int login(tr_auth *a, const char *peer, const char *body, size_t len, tr_
     memset(&a->global, 0, sizeof(a->global));
     for (size_t i = 0; i < COUNT(a->sessions); i++) {
         grant *g = &a->sessions[i];
-        if (live(g, now)) continue;
+        if (usable(g, now)) continue;
         memset(g, 0, sizeof(*g));
         if (!new_token(g->token)) break;
         g->id = ++a->next_id;
         g->issued = g->last = now;
+        g->lifetime = selected;
         snprintf(g->peer, sizeof(g->peer), "%s", peer);
-        snprintf(out->json, sizeof(out->json), "{\"session\":\"%s\"}", g->token);
+        snprintf(out->json, sizeof(out->json), "{\"session\":\"%s\",\"loginSeconds\":%u}", g->token, selected);
         return 200;
     }
     return reject(out, 503, "password-busy");
@@ -228,16 +257,16 @@ bool tr_auth_open_route(const char *method, const char *path) {
 }
 
 static int route_locked(tr_auth *a, const char *peer, const char *method, const char *path,
-                        const char *session, const char *cookie, const char *body,
+                        const char *session, const char *cookie, const char *lifetime, const char *body,
                         size_t len, tr_auth_reply *out) {
     bool post = !strcmp(method, "POST");
     if (tr_auth_open_route(method, path)) return 0;
     if (!a->record[0]) return reject(out, 401, "password-unset");
-    if (post && !strcmp(path, "/api/auth/password")) return login(a, peer, body, len, out);
+    if (post && !strcmp(path, "/api/auth/password")) return login(a, peer, body, len, lifetime, out);
     uint64_t now = seconds_now();
     for (size_t i = 0; i < COUNT(a->sessions); i++) {
         grant *g = &a->sessions[i];
-        if (!live(g, now) || strcmp(g->peer, peer)) continue;
+        if (!usable(g, now) || strcmp(g->peer, peer)) continue;
         // Native browser download links cannot set a custom request header.
         if (!strcmp(method, "GET") && !strcmp(path, "/api/files/download") &&
             g->download_until > now && matches(g->download, cookie)) return 0;
@@ -263,11 +292,16 @@ static int route_locked(tr_auth *a, const char *peer, const char *method, const 
 int tr_auth_route(tr_auth *a, const char *peer, const char *method, const char *path,
                   const char *session, const char *cookie, const char *body, size_t length,
                   tr_auth_reply *out) {
+    return ar_auth_route(a,peer,method,path,session,cookie,NULL,body,length,out);
+}
+int ar_auth_route(tr_auth *a, const char *peer, const char *method, const char *path,
+                  const char *session, const char *cookie, const char *lifetime, const char *body,
+                  size_t length, tr_auth_reply *out) {
     memset(out, 0, sizeof(*out));
     if (!a || !peer || !*peer || strlen(peer) >= 64 || !method || !path)
         return reject(out, 403, "password-required");
     LOCK(a);
-    int status = route_locked(a, peer, method, path, session, cookie, body, length, out);
+    int status = route_locked(a, peer, method, path, session, cookie, lifetime, body, length, out);
     UNLOCK(a);
     return status;
 }

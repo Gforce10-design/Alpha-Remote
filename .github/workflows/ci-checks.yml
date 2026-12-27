@@ -8,6 +8,8 @@ on:
       - 'web/**'
       - 'scripts/minify-web.py'
       - 'scripts/minify_web_assets.py'
+      - 'scripts/test-login.sh'
+      - 'tests/login_lifetime.c'
       - 'tests/*.test.mjs'
       - 'tests/clipboard-harness.mjs'
       - 'tests/input-harness.mjs'
@@ -21,6 +23,14 @@ on:
       - 'shared/**'
       - '.github/workflows/ci-checks.yml'
   workflow_dispatch:
+    inputs:
+      macos_arch:
+        description: "Mac test runner architecture (use Intel when Apple Silicon runners are unavailable)"
+        type: choice
+        default: arm64
+        options:
+          - arm64
+          - x86_64
 
 permissions:
   contents: read
@@ -103,7 +113,7 @@ jobs:
               shared/*)
                 macos=true
                 ;;
-              macos/*|tests/macos/*)
+              macos/*|tests/macos/*|scripts/test-login.sh|tests/login_lifetime.c)
                 macos=true
                 ;;
             esac
@@ -169,7 +179,7 @@ jobs:
     if: >-
       needs.changes.outputs.macos == 'true' &&
       (github.repository != 'LewisOrton/tailremote-dev' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_arch == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -183,10 +193,13 @@ jobs:
       - name: Build minimal Mbed TLS 3.6.x
         run: ./tailrtc/scripts/build_mbedtls_min.sh
 
-      - name: Run macOS HostHTTPServerTests
+      - name: Check login lifetime and background resume
+        run: bash scripts/test-login.sh
+
+      - name: Run macOS host and viewer tests
         env:
-          COKACREMOTE_SKIP_WEBRTC: '1'
-        run: swift test --package-path macos --disable-automatic-resolution --filter HostHTTPServerTests
+          ALPHAREMOTE_SKIP_WEBRTC: '1'
+        run: swift test --package-path macos --disable-automatic-resolution --filter 'HostHTTPServerTests|AlphaViewerTests'
 
       - name: Run macOS release contract tests
         run: python3 -m unittest -v tests/macos/test_release_contract.py

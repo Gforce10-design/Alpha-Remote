@@ -1,8 +1,10 @@
 import { api, logout, sessionHeaders } from './api.js';
-import { setAudioOffer } from './codec.js';
+import { viewerArea, sizeMismatch } from './resolution.js';
+import { hostOfferSDP, setAudioOffer } from './codec.js';
+import { installRemoteKeys, isMobileViewer } from './remote-keys.js';
 import { viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
-import { initLanguage, onLanguageChange, t } from './i18n.js';
+import { getLanguage, initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
 import { installInput } from './input.js';
 import { installTransfer } from './transfer.js';
@@ -59,6 +61,7 @@ function startViewer() {
   const video = $('screen');
   const touchViewer =
     matchMedia('(pointer: coarse)').matches ||
+    (isMobileViewer(navigator) && navigator.maxTouchPoints > 0) ||
     (navigator.maxTouchPoints > 0 && matchMedia('(max-width: 1024px)').matches && !matchMedia('(pointer: fine)').matches);
   const phoneViewer = touchViewer && Math.min(screen.width, screen.height) < 600;
   document.body.classList.toggle('touch-mode', touchViewer);
@@ -83,13 +86,13 @@ function startViewer() {
   const getPrefs = () => prefs;
   let swapCtrlCmd = false;
   try {
-    swapCtrlCmd = localStorage.getItem('cokacremote.swapCtrlCmd') === '1';
+    swapCtrlCmd = localStorage.getItem('alpharemote.swapCtrlCmd') === '1';
   } catch {}
   const getSwapCtrlCmd = () => swapCtrlCmd;
   const setSwapCtrlCmd = (enabled) => {
     swapCtrlCmd = Boolean(enabled);
     try {
-      localStorage.setItem('cokacremote.swapCtrlCmd', swapCtrlCmd ? '1' : '0');
+      localStorage.setItem('alpharemote.swapCtrlCmd', swapCtrlCmd ? '1' : '0');
     } catch {}
     input?.releaseAll?.();
   };
@@ -133,7 +136,7 @@ function startViewer() {
     return hz;
   });
 
-  const prefKey = () => 'cokacremote.display.' + display.id;
+  const prefKey = () => 'alpharemote.display.' + display.id;
   function save() {
     if (!display || !prefs) return;
     try {
@@ -201,7 +204,7 @@ function startViewer() {
         activeSession.pc.addTransceiver('audio', { direction: 'recvonly' });
         await setAudioOffer(activeSession.pc);
         const answer = await api('/api/sessions/' + encodeURIComponent(activeSession.id) + '/audio', 'POST', {
-          sdp: activeSession.pc.localDescription.sdp,
+            sdp: hostOfferSDP(activeSession.pc.localDescription.sdp),
         });
         if (getCurrent() !== activeSession) return;
         await activeSession.pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
@@ -265,7 +268,7 @@ function startViewer() {
 
   let hasPlayedFirstFrame = false;
   let initialHideUntil = 0;
-  let toolbarPinned = localStorage.getItem('cokacremote.pinBar') === '1';
+  let toolbarPinned = localStorage.getItem('alpharemote.pinBar') === '1';
   function refreshPin() {
     const btn = $('pinBarButton');
     btn.setAttribute('aria-pressed', String(toolbarPinned));
@@ -280,7 +283,7 @@ function startViewer() {
   }
   $('pinBarButton').onclick = () => {
     toolbarPinned = !toolbarPinned;
-    localStorage.setItem('cokacremote.pinBar', toolbarPinned ? '1' : '0');
+    localStorage.setItem('alpharemote.pinBar', toolbarPinned ? '1' : '0');
     refreshPin();
     restoreStageFocus($('pinBarButton'));
   };
@@ -335,7 +338,7 @@ function startViewer() {
         location.pathname.split('/')[1] === 'display'
           ? decodeURIComponent(location.pathname.split('/')[2] || '')
           : null;
-      const id = routeID ?? localStorage.getItem('cokacremote.lastDisplay');
+      const id = routeID ?? localStorage.getItem('alpharemote.lastDisplay');
       let next = host.displays.find((d) => d.id === id);
       const fellBackFromRoute = Boolean(routeID && !next);
       next ??= host.displays.find((d) => d.primary) || host.displays[0];
@@ -399,18 +402,23 @@ function startViewer() {
       prefs.dataSaver = Boolean(prefs.dataSaver);
     }
     prefs.hdr = Boolean(prefs.hdr);
+    if (host.audioAvailable === false) prefs.audio = false;
+    $('sound').hidden = host.audioAvailable === false;
+    document.body.classList.toggle('read-only', Boolean(host.viewOnly));
+    document.body.classList.toggle('phone-target', ['android','ios'].includes(host.platform));
+    if (host.platform === 'android' && !saved.touch) prefs.touch = 'direct';
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
     if (prefs.codec !== 'auto' && !hostCodecs.includes(prefs.codec)) prefs.codec = 'auto';
-    localStorage.setItem('cokacremote.lastDisplay', display.id);
+    localStorage.setItem('alpharemote.lastDisplay', display.id);
     const path = '/display/' + encodeURIComponent(display.id);
     if (push) history.pushState(null, '', path);
     else if (location.pathname !== path) history.replaceState(null, '', path);
     document.title =
       host.displays.length > 1
-        ? host.name + ' · ' + display.name + ' · CokacRemote'
-        : host.name + ' · CokacRemote';
-    if (!touchViewer) zoom.setViewMode(prefs.view);
+        ? host.name + ' · ' + display.name + ' · Alpha Remote'
+        : host.name + ' · Alpha Remote';
+    zoom.setViewMode(prefs.view);
     setLabel('displayButton', display.name);
     $('displayButton').title = t('toolbar.displayTitle');
     displaySwitcher?.refresh();
@@ -507,6 +515,14 @@ function startViewer() {
     onFirstFrame: () => {
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
+        if (host?.viewOnly) transfer?.showToast(getLanguage() === 'ko' ? '보기 전용 화면입니다.' : 'View only', 4000);
+        if (sizeMismatch(viewerArea(),display) && host?.displayModes !== false && !transfer?.hasActionToast()) {
+          const ko = getLanguage() === 'ko';
+          transfer?.showToast(ko ? '이 기기에서만 화면 크기를 조절할 수 있습니다.' : 'Adjust the picture on this device only.', {
+            actionLabel: ko ? '보기 설정' : 'View options', autoHideMs: 7200, purpose:'view',
+            onAction: () => { transfer.hideToast(); reveal(); panels.openDisplayPanel($('displayButton')); },
+          });
+        }
         initialHideUntil = performance.now() + 2800;
         reveal(2800);
       } else {
@@ -601,7 +617,7 @@ function startViewer() {
     mode: () => prefs?.touch || 'trackpad',
     getHost,
     getSwapCtrlCmd,
-    send: (data) => getCurrent()?.sendInput(data) ?? false,
+    send: (data) => host?.viewOnly ? false : getCurrent()?.sendInput(data) ?? false,
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,
     onRemoteClipboardAction: transfer.noteRemoteClipboardAction,
@@ -641,6 +657,7 @@ function startViewer() {
     onHostUpdate: overlay.receiveHostUpdate,
     onCodecChange: session.resetHevcAutoFallback,
     showToast: (msg, ms) => transfer.showToast(msg, ms),
+    dismissViewHint: () => { if ($('transferToast').dataset.purpose === 'view') transfer.hideToast(); },
     restoreStageFocus,
   });
   displaySwitcher = installDisplaySwitcher({
@@ -666,6 +683,15 @@ function startViewer() {
     save,
     closePanel: panels.closePanel,
     restoreStageFocus,
+  });
+  installRemoteKeys({
+    stage, input, touchViewer, transfer, platform: () => host?.platform,
+    current: () => {
+      const active = getCurrent();
+      return !host?.viewOnly && ['macos', 'windows', 'linux', 'android'].includes(host?.platform) && active?.inputReady && active.id &&
+        !active.switching && video.srcObject && !video.paused ? active : null;
+    },
+    notify: (text) => transfer.showToast(text, 1800),
   });
 
   $('logout').onclick = () => {

@@ -1,0 +1,5 @@
+#!/bin/bash
+set -eu
+target=arm64-apple-ios17.0
+if [[ "$ALPHA_SDK" == iphonesimulator ]]; then target="$target-simulator"; fi
+exec xcrun --sdk "$ALPHA_SDK" clang -target "$target" -isysroot "$(xcrun --sdk "$ALPHA_SDK" --show-sdk-path)" "$@"

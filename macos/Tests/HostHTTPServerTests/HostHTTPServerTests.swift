@@ -2,7 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import XCTest
-@testable import CokacRemote
+@testable import AlphaRemote
 
 func digest(_ data: Data) -> String {
     SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -27,14 +27,14 @@ final class HostHTTPServerTests: XCTestCase {
     private let index = Data("<!doctype html><title>HTTP contract fixture</title>".utf8)
 
     override func setUp() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("CokacRemote-contract-\(UUID())")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("AlphaRemote-contract-\(UUID())")
         uploads = root.appendingPathComponent("uploads")
         try FileManager.default.createDirectory(at: uploads, withIntermediateDirectories: true)
         let webRoot = root.appendingPathComponent("Web")
         try FileManager.default.createDirectory(at: webRoot, withIntermediateDirectories: true)
         try Data("private parent resource".utf8).write(to: root.appendingPathComponent("Info.plist"))
         try index.write(to: webRoot.appendingPathComponent("index.html"))
-        for file in ["app.js", "style.css", "image.webp", "icon.png", "icon.svg", "app.webmanifest"] {
+        for file in ["app.js", "style.css", "image.webp", "icon.png", "icon.svg", "app.webmanifest", "source.zip"] {
             try Data("fixture:\(file)".utf8).write(to: webRoot.appendingPathComponent(file))
         }
         let directory = uploads!
@@ -83,7 +83,7 @@ final class HostHTTPServerTests: XCTestCase {
         if !fields.keys.contains(where: { $0.lowercased() == "host" }) {
             fields["Host"] = "127.0.0.1:\(targetPort ?? port)"
         }
-        if !fields.keys.contains(where: { $0.lowercased() == "x-forwarded-for" || $0.lowercased() == "x-cokacremote-local" }),
+        if !fields.keys.contains(where: { $0.lowercased() == "x-forwarded-for" || $0.lowercased() == "x-alpharemote-local" }),
            fields.first(where: { $0.key.lowercased() == "host" })?.value == "127.0.0.1:\(targetPort ?? port)" {
             fields[LocalKeyStore.headerName] = server.localKey
         }
@@ -600,7 +600,7 @@ final class HostHTTPServerTests: XCTestCase {
             XCTAssertEqual(response.headers["x-frame-options"], "DENY")
             XCTAssertEqual(response.headers["x-content-type-options"], "nosniff")
         }
-        for (file, mime) in ["app.js": "text/javascript", "style.css": "text/css", "image.webp": "image/webp", "icon.png": "image/png", "icon.svg": "image/svg+xml", "app.webmanifest": "application/manifest+json"] {
+        for (file, mime) in ["app.js": "text/javascript", "style.css": "text/css", "image.webp": "image/webp", "icon.png": "image/png", "icon.svg": "image/svg+xml", "app.webmanifest": "application/manifest+json", "source.zip": "application/zip"] {
             let response = try request("/\(file)")
             XCTAssertEqual(response.status, 200)
             XCTAssertEqual(response.headers["content-type"], mime)
@@ -798,12 +798,12 @@ final class HostHTTPServerTests: XCTestCase {
     }
 
     func testDynamicAppleTouchIconRenderedFromIcns() async throws {
-        // Locate Packaging/CokacRemote.icns relative to this test file.
+        // Locate Packaging/AlphaRemote.icns relative to this test file.
         let icnsURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // HostHTTPServerTests
             .deletingLastPathComponent() // Tests
             .deletingLastPathComponent() // macos
-            .appendingPathComponent("Packaging/CokacRemote.icns")
+            .appendingPathComponent("Packaging/AlphaRemote.icns")
         XCTAssertTrue(FileManager.default.fileExists(atPath: icnsURL.path))
 
         let rendered = try XCTUnwrap(HostHTTPServer.renderAppleTouchIconPNG(from: icnsURL))

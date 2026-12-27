@@ -216,6 +216,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     }
   }
   let onModifiersChange = null;
+  let onRelease = null;
   function wireModMask() {
     let mask = 0;
     for (const code of wireHeld) mask |= modifierBits[code] || 0;
@@ -299,6 +300,32 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     key('down', code, 0);
     key('up', code, 0);
     if (latched.size && !modifierBits[code]) clearLatched();
+  }
+  // One complete, local UI action. Never append it to a deferred paste, mix in
+  // a physically held key, or let a partially sent chord escape to a new session.
+  function shortcut(codes) {
+    if (!codes?.length || pendingInput || held.size || wireHeld.size || latched.size ||
+        state.buttons || wireButtons || isTouchGestureActive()) return false;
+    const pressed = [];
+    let ok = true;
+    try {
+      for (const code of codes) {
+        if (!emitKey('down', code)) {
+          ok = false;
+          break;
+        }
+        pressed.push(code);
+      }
+    } catch {
+      ok = false;
+    } finally {
+      for (const code of pressed.reverse()) {
+        try {
+          if (!emitKey('up', code)) ok = false;
+        } catch { ok = false; }
+      }
+    }
+    return ok;
   }
   function toggleModifier(code) {
     if (!modifierBits[code]) return;
@@ -696,6 +723,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     state.buttons = 0;
     wireButtons = 0;
     cancelGesture();
+    onRelease?.();
   }
   function sendSas() {
     releaseAll();
@@ -724,6 +752,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       return frame.top + anchorY * frame.height;
     },
     keyTap,
+    shortcut,
     keyCombo(modCode, keyCode) {
       const bit = modifierBits[modCode] || 0;
       const consumed = consumeLatched();
@@ -752,6 +781,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     hasModifier: (code) => latched.has(code),
     set onModifiersChange(fn) {
       onModifiersChange = fn;
+    },
+    set onRelease(fn) {
+      onRelease = fn;
     },
     showCursor() {
       if (zoom.frame) {

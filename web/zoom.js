@@ -1,6 +1,7 @@
 // Only the video moves. The same cached rectangle maps local input to the remote desktop.
 export function createZoom(stage, video) {
   let viewport, frame, baseWidth, baseHeight, savedZoom = null;
+  let viewMode = 'fit';
   let scale = 1,
     maxScale = 1,
     dpr = 1,
@@ -112,14 +113,15 @@ export function createZoom(stage, video) {
     sourceHeight = video.videoHeight;
     const fit = Math.min(next.width / sourceWidth, next.height / sourceHeight);
     // Allow generous pinch zoom on phones even in landscape or 1x streams.
-    maxScale = Math.max(5, 2 / (fit * dpr));
+    const fillScale = Math.max(next.width / sourceWidth, next.height / sourceHeight) / fit;
+    maxScale = Math.max(5, fillScale, 2 / (fit * dpr));
     baseWidth = sourceWidth * fit;
     baseHeight = sourceHeight * fit;
     video.style.width = baseWidth + 'px';
     video.style.height = baseHeight + 'px';
     clearKbPan();
     autoKbShiftY = 0;
-    const nextScale = pixelRatio ? pixelRatio / (fit * dpr) : 1;
+    const nextScale = viewMode === 'fill' ? fillScale : pixelRatio ? pixelRatio / (fit * dpr) : 1;
     if (keyboardInset > 0 && !kbUserPanned && (kbAnchorNormY !== null || prevShiftNorm !== 0)) {
       const savedInset = keyboardInset;
       const savedMargin = keyboardMargin;
@@ -147,6 +149,7 @@ export function createZoom(stage, video) {
 
   function zoomAt(requested, anchor, target = anchor) {
     if (!frame) return;
+    viewMode = requested > 1 ? 'custom' : 'fit';
     clearKbPan();
     autoKbShiftY = 0;
     kbUserPanned = keyboardInset > 0;
@@ -206,6 +209,22 @@ export function createZoom(stage, video) {
   }
 
   const view = {
+    get viewMode() { return viewMode; },
+    setViewMode(mode) {
+      viewMode = mode === 'fill' ? 'fill' : 'fit';
+      savedZoom = null;
+      frame = null;
+      kbAnchorNormY = null;
+      autoKbShiftY = 0;
+      measure();
+    },
+    alignCrop(position) {
+      if (viewMode !== 'fill' || !frame) return;
+      const p = Math.max(0, Math.min(1, position));
+      const dx = Math.min(0, viewport.width - frame.width) * p;
+      const dy = Math.min(0, viewport.height - frame.height) * p;
+      place(scale, 0, 0, { x: viewport.left + dx, y: viewport.top + dy });
+    },
     get viewport() {
       return viewport;
     },
@@ -258,6 +277,7 @@ export function createZoom(stage, video) {
 
 export function createDesktopView(stage, video, extent, getHostScale) {
   let viewMode = 'fit';
+  let cropPosition = 0.5;
   let viewport = { left: 0, top: 0, width: 0, height: 0 };
   let imageWidth = 0, imageHeight = 0, imageLeft = 0, imageTop = 0;
   let cachedFrame = null, cachedScrollLeft = 0, cachedScrollTop = 0;
@@ -327,11 +347,11 @@ export function createDesktopView(stage, video, extent, getHostScale) {
     }
     const scale = viewMode === 'actual'
       ? Math.max(1, Math.round(dpr / currentHostScale())) / dpr
-      : Math.min(width / videoWidth, height / videoHeight);
+      : (viewMode === 'fill' ? Math.max : Math.min)(width / videoWidth, height / videoHeight);
     imageWidth = videoWidth * scale;
     imageHeight = videoHeight * scale;
-    imageLeft = snapCenter(width, imageWidth, dpr);
-    imageTop = snapCenter(height, imageHeight, dpr);
+    imageLeft = viewMode === 'fill' ? (width - imageWidth) * cropPosition : snapCenter(width, imageWidth, dpr);
+    imageTop = viewMode === 'fill' ? (height - imageHeight) * cropPosition : snapCenter(height, imageHeight, dpr);
     cachedScrollLeft = 0;
     cachedScrollTop = 0;
     cachedFrame = {
@@ -377,8 +397,14 @@ export function createDesktopView(stage, video, extent, getHostScale) {
       return cachedFrame;
     },
     get viewMode() { return viewMode; },
+    alignCrop(position) {
+      if (viewMode !== 'fill') return;
+      cropPosition = Math.max(0, Math.min(1, position));
+      measure();
+    },
     setViewMode(next) {
-      viewMode = next;
+      if (next !== viewMode) cropPosition = 0.5;
+      viewMode = ['actual', 'fill'].includes(next) ? next : 'fit';
       stage.classList.toggle('actualPixels', next === 'actual');
       stage.scrollTo(0, 0);
       measure();

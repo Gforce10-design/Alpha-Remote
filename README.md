@@ -1,70 +1,56 @@
-# CokacRemote
+# Alpha Remote
 
-A peer-to-peer remote desktop host for **macOS**. You open the host's address in a browser on another device of your Tailscale network, enter the host's password, and control the desktop.
+| 기기 | 현재 빌드 | 설치와 시험 |
+| --- | --- | --- |
+| Android | 1.3.5 | 폰·태블릿 이름, 연결 방향, 제어·보기 전용, 공유 중지와 로컬 별칭 |
+| iPhone·iPad | 1.3.5 | 실기기는 Apple 서명이 필요합니다. iOS가 공유한 화면은 보기 전용입니다 |
+| Mac | 1.3.5 빌드 9 | Apple Silicon 호스트와 내장 뷰어 |
+| Windows | 1.3.5 | x64용. Windows 11 가상 머신에서 키 입력 기록과 유니코드 파일 읽기를 확인했습니다. 키 배열별 문자 변환과 등록 파일 다운로드는 [로그인한 바탕화면에서 추가 확인](docs/VALIDATION-1.3.2.md#6-windows-실기기와-가상-머신)이 필요합니다 |
+| Linux | 1.3.5 | Ubuntu 24.04 ARM64, Debian 12 ARM64, Debian 13 AMD64 |
 
-CokacRemote is a modified version of **[TailRemote](https://github.com/LewisOrton/tailremote)** by Lewis Orton, modified starting 19 December 2026 and distributed under the same license (AGPL-3.0); see [NOTICE.md](NOTICE.md). It is not the official TailRemote and is not endorsed by its author. The media engine (TailRTC), HTTP server (TailHTTP) and the native macOS host are upstream work; see the [changelog](CHANGELOG.md) for the upstream history this fork is based on (v2.3.1).
+기기 이름과 연결 방향을 확인한 뒤 목록에서 대상을 고르세요. **이 폰 → 태블릿**은 폰을 사용해 태블릿 화면을 보고 조작하는 방향입니다. **보기 전용** 기기는 입력을 받지 않습니다. Android의 ⓘ에서 상대의 실제 주소를 보거나 별칭을 설정할 수 있습니다.
 
-## What this fork changes
+갤럭시 탭 S10+와 S25 Ultra의 1.3.4 및 Mac 1.3.1 빌드 6에서 세 기기 사이 여섯 방향의 원격 입력을 확인했습니다. 태블릿이 2800×1752 가상 화면에 연결된 동안 Mac 주 모니터는 3440×1440, 120Hz를 유지했습니다. [시험 환경과 재현 절차](docs/VALIDATION-1.3.2.md)
 
-- **A remote password is required.** Every remote connection must enter a password set on the host before it can see the screen, send input, use the clipboard or transfer files. Until one is set, remote access is refused. Details and limits are in [SECURITY.md](SECURITY.md).
-- **An access log.** Sign-ins that worked or failed, and remote sessions starting and ending, are recorded on the host in `~/Library/Logs/CokacRemote/access.log`. It never contains passwords or anything shown or typed.
-- **Tailscale only.** Direct Network (LAN / other VPN) mode is disabled, because it would carry the password over plain HTTP.
-- **No auto-update.** The host never contacts an update server. New versions are published as [releases](https://github.com/kstost/cokactail/releases) of this repository.
-- **Locale packs are served by the host** instead of a CDN.
-- **macOS only.** Upstream's Windows and Linux hosts are not part of this fork.
-- **Renamed** (app, command `cokacremote`, bundle identifier `com.cokacdir.cokacremote`) so it does not collide with, or pass for, the original.
+## 화면부터 맞추기
 
-Upstream's native iOS, Android and Steam apps are not expected to work with this fork, since they do not know the password step. Use a browser.
+1. **디스플레이 및 해상도 → 이 기기에서만 보기**에서 전체를 보거나 창을 채웁니다. 화면을 채우면 비율을 유지하며 일부가 잘립니다. 위치 버튼으로 가려진 양쪽을 확인하세요. 원격 기기의 설정은 바뀌지 않습니다.
+2. **이 기기용 가상 화면**을 선택하면 Mac에 별도 바탕화면이 생깁니다. 기존 창은 새 화면으로 이동해서 사용합니다.
+3. **Mac 모니터 해상도 변경** 또는 **원격 모니터 해상도 변경**은 실제 모니터까지 바꿉니다. 확인을 누른 경우에만 적용되며, 복원으로 취소할 수 있습니다.
 
-For macOS there is also **[CokacRemote Viewer](https://github.com/kstost/cokactail-viewer)**, a small separate app that opens the host's web viewer in its own window and sends every key, including system shortcuts, to the remote desktop.
+[기기별 사용 안내](docs/MOBILE-KO.md) · [로컬 빌드와 시험](docs/MOBILE-TESTS.md)
 
-## Download
+## 1.3에서 달라진 점
 
-A signed and notarized macOS build (Apple Silicon, macOS 13 or later) is attached to each [release](https://github.com/kstost/cokactail/releases). Open the DMG, drag CokacRemote to Applications, and continue with [Use](#use). Each release names the git tag it was built from; that tag is its source code.
+- 컴퓨터는 화면 전송과 원격 접속을 한 앱에서 처리합니다. Android 휴대폰과 태블릿은 수신과 화면 공유 모두 가능합니다. Android 제어는 사용자가 접근성 서비스와 해당 공유의 원격 터치 허용을 직접 선택한 경우에만 동작합니다.
+- iPhone·iPad는 다른 기기를 조작할 수 있습니다. 반대로 iOS는 보기 전용입니다. iOS 27 이상은 시스템 화면 공유 선택기를 사용하며 구버전은 앱 내부만 공유합니다. 기기용 앱을 설치하려면 Apple의 정상적인 서명·프로비저닝이 필요합니다.
+- 모바일에서 처음 화면을 공유할 때 앱의 공유용 Tailscale 기기를 별도로 등록합니다. Tailscale 계정이 같은 사용자만 연결할 수 있습니다. 공유를 끄면 원격 비밀번호와 접속 세션을 폐기합니다. 공유 권한은 매번 OS에서 직접 승인합니다.
+- 로그인 시 5분·15분·1시간·4시간·12시간 중 고릅니다. 기본 1시간이며 백그라운드 시간도 포함합니다. 인증은 앱 또는 현재 페이지 메모리에만 유지합니다. 종료·새로고침·로그아웃·호스트 재시작·비밀번호 변경 뒤에는 다시 입력합니다. 모바일 OS가 프로세스를 종료하거나 네트워크 주소가 바뀌어도 다시 입력해야 할 수 있습니다. 시간 선택은 1.3 이상 호스트와 뷰어가 함께 필요합니다.
+- 화면 메뉴에서 현재 창과 배율에 맞춘 지원 모드를 추천합니다. 물리 모니터는 실제 지원 목록 내에서만 변경합니다. 해상도 비율이 많이 다르면 Mac에서 가상 화면도 제안합니다. 가상 화면은 별도 데스크톱이며 현재 모니터를 그대로 복제하지 않습니다.
 
-## Build
+Alpha Remote는 개인 Tailscale 네트워크에서 기기의 화면을 받고 키보드·마우스·터치로 조작하는 앱입니다. 이 저장소는 [CokacRemote](https://github.com/kstost/cokactail) 1.4.10을 포크했습니다. Windows와 Linux 호스트는 같은 프로젝트의 1.1.0에서, Mac 접속 모듈은 [CokacRemote Viewer](https://github.com/kstost/cokactail-viewer)에서 가져왔습니다. 원본 프로젝트의 공식 배포본이 아닙니다.
 
-```sh
-# macOS (Swift 5.10+ / Xcode Command Line Tools)
-./macos/install.sh
-open ~/Applications/CokacRemote.app
+## 연결 순서
 
-```
+1. 두 기기에서 Tailscale에 로그인합니다. 호스트에서 MagicDNS와 HTTPS 인증서를 사용할 수 있어야 합니다.
+2. 제어받을 컴퓨터에 Alpha Remote를 실행해 화면 공유와 원격 비밀번호를 설정합니다. 모바일은 ‘이 기기 화면 공유’를 누릅니다. 이 컴퓨터에 접근할 수 있도록 Tailscale 정책이 허용돼 있어야 합니다.
+3. Android와 iOS 앱에서는 연결 가능한 기기 목록에서 대상을 선택합니다. 나타나지 않으면 Tailscale 연결과 컴퓨터의 공유·비밀번호 설정을 확인합니다. 수동 연결은 **주소로 직접 연결**에서 가능합니다.
+4. 선택한 기기의 주소를 확인한 후 원격 비밀번호를 입력합니다. 이 단계는 목록에 보이는 기기에도 적용됩니다.
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for signing and tests.
+## 구성
 
-## Use
+- macOS는 한 앱 안에 호스트와 전용 뷰어가 들어 있습니다. 기본 창의 기기 목록에서 선택하면 뷰어가 열립니다. **주소로 직접 연결**은 최근 주소를 선택하거나 HTTPS 주소를 직접 입력하는 창입니다. 로그인 시 실행은 선택 사항입니다.
+- Windows와 Linux 호스트는 기존 영상·입력 엔진을 사용합니다. Tailscale의 사설 HTTPS 주소와 동일한 웹 뷰어를 사용합니다. 호스트와 접속 기기의 운영체제가 같을 필요는 없습니다.
+- Android 휴대폰·태블릿·DeX에서는 내장 뷰어를 사용합니다. iPhone과 iPad는 서명한 전용 앱이나 Safari에서 원격 호스트의 주소를 엽니다.
+- F8을 눌렀다 놓고 3, 4, 5 중 하나를 누르거나 화면 단축키 버튼을 선택합니다. 원격 운영체제에 맞게 키를 보냅니다. Mac의 영역 캡처는 ⌘⇧4, Windows는 Win+Shift+S입니다. Linux에서는 데스크톱마다 키 설정이 다르므로 필요하면 **직접 조합**을 사용합니다.
+- 파일 보내기는 원격 컴퓨터의 다운로드 폴더로 보냅니다. Android에서는 시스템 파일 선택기를 사용합니다. 파일 수신은 원격 컴퓨터에서 파일을 복사한 후 뷰어의 다운로드를 선택합니다. 클립보드 접근을 허용하지 않는 환경에서는 뷰어의 복사·붙여넣기 안내를 따릅니다.
 
-1. Install [Tailscale](https://tailscale.com) on the host and on the device you will connect from, signed in to the same tailnet.
-2. Start CokacRemote on the host and set the remote password: use the control in the footer of the hub window, or run `cokacremote password`.
-3. Open the address shown in the hub window (`https://<host>.<tailnet>.ts.net:7443`) in a browser on the other device and enter the password.
+## 기기 목록
 
-```sh
-cokacremote start      # Start the host and print its address
-cokacremote password   # Set or change the remote password
-cokacremote log        # Show recent sign-ins and remote sessions
-cokacremote status     # Address, displays, permissions, sessions and peers
-cokacremote stop       # Stop the host
-```
+Alpha Remote 호스트는 현재 Tailscale 상태에 등록된 동일 사용자 소유의 온라인 Android·iOS 기기 주소로 자신의 HTTPS 호스트 이름을 알립니다. UDP 52483을 사용합니다. 휴대폰은 연결 화면이 보이는 동안에만 해당 VPN 주소에서 알림을 받고 MagicDNS 주소와 송신자가 일치하는지 확인합니다. 인증서 검증을 통과한 `/api/device`의 서비스 식별자와 준비 상태를 확인한 뒤에만 기기를 표시합니다. 알림에 암호나 계정 토큰은 포함하지 않습니다. 앱은 Tailscale 관리용 키를 요구하지 않습니다.
 
-The host starts when you log in, so a Mac that has just restarted can be reached only after someone has logged in at its keyboard. A Mac that is merely locked can be reached and unlocked remotely.
+양쪽 기기에서 Alpha Remote의 해당 버전을 사용하세요. 사설망 인바운드 정책, VPN 설정, 방화벽, 서로 다른 계정이나 구버전 호스트 때문에 기기가 나타나지 않을 수 있습니다. 이때 직접 입력을 사용하세요. 인터넷 공개나 방화벽 완화는 필요하지 않습니다.
 
-## Platform support
+## 빌드와 출처
 
-CokacRemote supports **macOS only** (Apple Silicon, macOS 13.0 or later). That is the host: the Mac you connect to. The device you connect from can be anything with a browser and Tailscale, including Windows, Linux, iOS and Android.
-
-TailRemote, the project this is forked from, also has Windows and Linux hosts. Their sources were removed from this repository in 1.3.0; they are in upstream TailRemote, and in this repository's history up to the tag `cokacremote-v1.1.0`.
-
-## Disclaimer
-
-CokacRemote is provided free of charge, "AS IS", without warranty of any kind, either express or implied. The software may contain bugs, errors, security vulnerabilities, or other defects and is not guaranteed to operate correctly, reliably, or securely under all circumstances.
-
-**Use this software entirely at your own risk.**
-
-To the maximum extent permitted by applicable law, the developers and contributors shall not be held liable for any damages or losses arising from the use of or inability to use this software, including but not limited to data loss, data corruption, privacy breaches, unauthorized access, unintended remote actions, system failures, financial losses, business interruptions, or any other direct, indirect, incidental, or consequential damages.
-
-Users are responsible for maintaining appropriate backups, implementing adequate security measures, and ensuring that the software is suitable for their intended use.
-
-## License
-
-[AGPL-3.0](LICENSE). Third-party notices are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). If you run a modified version that others connect to, section 13 of the license requires you to offer them its source; the connection screen links to this repository for that purpose, so change that link if you fork this in turn.
+동봉된 소스 파일 목록은 SOURCE-FILES.txt에 있습니다. 새 파일은 Git에 추가한 뒤 빌드해야 앱에 동봉되는 소스에 포함됩니다. 원격 화면, 마우스, 인증 처리는 TailRTC와 기존 호스트 구현을 유지합니다. [라이선스](LICENSE), [수정 이력 및 원작자](NOTICE.md), [제3자 저작물](THIRD_PARTY_LICENSES.md)을 참고하세요. 실사용 전 본인 기기의 권한, 접속 동작, 로그아웃을 직접 확인하세요.

@@ -1,4 +1,5 @@
 import { api, sessionHeaders } from './api.js';
+import { saveAndroidFile } from './alpha-save.js';
 import { copyTextViaExecCommand, extractClipboardData, hasHtmlMedia, mimeToExt } from './clipboard-data.js';
 import { t } from './i18n.js';
 import { formatBytes, uploadPastedFiles } from './transfer-queue.js';
@@ -702,6 +703,16 @@ export function installClipboard({
           clipboardToastActive = false;
           hideTransferToast();
           if (activeSessionKey() !== sessKey) return;
+          const bridge = globalThis.alphaRemoteSave;
+          if (bridge) {
+            if (bridge.onmessage) return;
+            try {
+              for (const file of files) {
+                await saveAndroidFile(bridge, file, () => activeSessionKey() === sessKey);
+              }
+            } catch (error) { showTransferToast(error.message, { autoHideMs: 4000 }); }
+            return;
+          }
           if (Object.keys(sessionHeaders()).length) {
             try { await api('/api/auth/download', 'POST'); }
             catch (error) { showTransferToast(error.message); return; }

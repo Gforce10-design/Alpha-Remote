@@ -1,5 +1,52 @@
 # Notice
 
+## Alpha Remote 1.3.5, 27 December 2026
+
+The connection list and login UI distinguish the device operating the viewer from the host sharing its screen. Mobile hosts publish a display name, device kind and existing permission mode through their private, same-owner device endpoint. The change does not rename Tailscale nodes. Android adds local aliases and a sharing indicator on the device list. Apple, Windows and Linux clients display connection direction and role.
+
+## Alpha Remote 1.3.4 for Android and iOS, 27 December 2026
+
+The mobile host uses the embedded node's Tailscale certificate provider and Go's TLS listener over the node's private network. It validates the device name and trust chain before screen sharing. The test fixture also runs on Android ARM64.
+
+## Alpha Remote 1.3.3 for Android, 27 December 2026
+
+Check the Tailscale HTTPS certificate before requesting screen projection. Only a fixed status category is shown on failure. No certificate material or challenge values are displayed.
+
+## Alpha Remote 1.3.2 for Windows, 27 December 2026
+
+The MinGW build embeds the supplied Common Controls manifest for Windows startup. Windows tests use an isolated fixture with no live keyboard or screen capture.
+
+## Alpha Remote 1.3.2 for Android, 27 December 2026
+
+Mobile hosting uses Tailscale’s Android interface support and the app’s private state directory. Users can retry sharing setup after an error without leaving the screen.
+
+## Alpha Remote 1.3.1, 27 December 2026
+
+Mac build 6 monitors keyboard mapping helper completion before launch to prevent a race when the viewer closes. It also avoids starting another remap during pending restoration.
+
+The viewer separates local fitting and cropping from physical monitor changes, adds explicit confirmation for monitor adjustments, and keeps the Apple signing identity compatible across local updates. Extra tests cover Android lifecycle events and H.264 playback from the mobile host.
+
+## Alpha Remote 1.3, 27 December 2026
+
+This build adds a standalone Tailscale and WebRTC mobile sharing engine, owner-initiated screen sharing on Android and iOS, optional Android touch control, native Apple and Windows viewers, additional Linux desktop backends, window-specific display choices and time-limited, in-memory login sessions. The application identity, packaging and user interface differ from both upstream projects.
+
+## Alpha Remote, 27 December 2026
+
+This independent AGPL-3.0 fork combines the CokacRemote macOS host (c3b677f) and CokacRemote Viewer (2adb4be) by Seungtae Kim, plus the Windows and Linux hosts from the cokacremote-v1.1.0 tag. Changes include independent app identities, integrated viewer launch, an Android client, per-platform shortcuts, foreground device discovery, cross-build support and local test fixtures. No endorsement by upstream is implied. Source is offered via the bundled source.zip and the Android export button. Earlier notices follow.
+
+## Cokac Mobile modifications, 26 December 2026
+
+This local fork is based on kstost/cokactail c3b677f (CokacRemote 1.4.10).
+It adds a resizable Android viewer, alternate remote shortcuts, a local practice
+screen, WebKit playback handling and tests. The mobile WebKit SDP adjustment
+in web/codec.js adapts StreamMonitor.swift from kstost/cokactail-viewer
+2adb4be under AGPL-3.0. The Mac host, WebRTC transport and the separate Mac
+viewer's physical key routing retain their original roles.
+
+This build offers its exact source archive at /source.zip on the host and
+through the Android start screen. The repository references below describe
+the upstream projects.
+
 ## Origin
 
 CokacRemote is a modified version of **TailRemote**
@@ -52,7 +99,7 @@ The full license text is in [LICENSE](LICENSE). Notices for third-party code are
 
 ## Source code
 
-The complete corresponding source of this version is this repository:
+The base version came from:
 <https://github.com/kstost/cokactail>.
 
 The optional macOS viewer app, CokacRemote Viewer, is a separate program with its
@@ -61,5 +108,4 @@ own repository and the same license: <https://github.com/kstost/cokactail-viewer
 Section 13 of the license applies to this program: if you run a modified version
 and let others interact with it over a network, you must offer those users the
 corresponding source of your version. The connection screen of the web viewer
-carries a "Source code" link for that purpose (`web/index.html`). If you modify
-CokacRemote, point that link at the source of your own version.
+carries a "Source code" link for that purpose (`web/index.html`). The archive is built by scripts/source-archive.py.

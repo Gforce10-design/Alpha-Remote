@@ -79,6 +79,35 @@ function createHarness({ stageRect = { left: 0, top: 0, width: 412, height: 915 
   };
 }
 
+test('Tab S10+ fill crops an ultrawide host locally, and follows window orientation and resolution', () => {
+  const h = createHarness({
+    stageRect:{left:10,top:5,width:1400,height:876},videoWidth:3440,videoHeight:1440,dpr:2,
+  });
+  assert.equal(h.view.viewMode,'fit');
+  assert.ok(h.view.frame.height < 588);
+  h.view.setViewMode('fill');
+  assert.ok(Math.abs(h.view.frame.height-876)<1e-6);
+  assert.ok(h.view.frame.width>2090);
+  h.view.alignCrop(0);
+  assert.ok(Math.abs(h.view.frame.left-10)<1e-6);
+  h.view.alignCrop(1);
+  assert.ok(Math.abs(h.view.frame.left+h.view.frame.width-1410)<1e-6);
+  h.setStageRect({left:0,top:0,width:393,height:852});
+  assert.ok(Math.abs(h.view.frame.height-852)<1e-6);
+  h.setVideoSize(0,0,'emptied');
+  h.setVideoSize(1080,1920);
+  assert.ok(Math.abs(h.view.frame.height-852)<1e-6);
+  h.setStageRect({left:0,top:0,width:1920,height:1080});
+  assert.ok(Math.abs(h.view.frame.width-1920)<1e-6);
+  h.view.alignCrop(1);
+  assert.ok(Math.abs(h.view.frame.height+h.view.frame.top-1080)<1e-6);
+  h.view.zoomAt(2,{x:500,y:350});
+  assert.equal(h.view.viewMode,'custom');
+  h.view.setViewMode('fit');
+  assert.equal(h.view.scale,1);
+  assert.ok(Math.abs(h.view.frame.height-1080)<1e-6);
+});
+
 test('preserves scale and off-center focal point across transient 0x0 and emptied events', () => {
   const h = createHarness();
   assert.equal(h.view.scale, 1);

@@ -1,6 +1,6 @@
 import AppKit
 import XCTest
-@testable import CokacRemote
+@testable import AlphaRemote
 
 final class CursorShapeTests: XCTestCase {
     @MainActor

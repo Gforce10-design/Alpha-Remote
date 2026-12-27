@@ -1,5 +1,6 @@
+import { resolutionPicker } from './resolution.js';
 import { api } from './api.js';
-import { applyDomI18n, t } from './i18n.js';
+import { applyDomI18n, getLanguage, t } from './i18n.js';
 
 const size = (width, height) => width + ' × ' + height;
 let displayModeVersion = 0;
@@ -10,6 +11,56 @@ export function getDisplayModeVersion() {
 
 function bumpDisplayModeVersion() {
   displayModeVersion++;
+}
+
+// Keep all physical output changes behind the same explicit second action.
+// A local view change, virtual display change, or restore needs no confirmation.
+function confirmPhysicalMode(box, signal) {
+  const ko = getLanguage() === 'ko';
+  const card = document.createElement('div');
+  card.className = 'alphaConfirm';
+  card.setAttribute('role','group');
+  const message = document.createElement('p');
+  message.setAttribute('aria-live','polite');
+  const cancel = document.createElement('button');
+  const accept = document.createElement('button');
+  cancel.type = accept.type = 'button';
+  cancel.textContent = ko ? '취소' : 'Cancel';
+  accept.textContent = ko ? '모니터 변경' : 'Change monitor';
+  accept.dataset.confirmMonitor = '';
+  card.append(message,cancel,accept);
+  box.after(card);
+  let pending = null;
+  function finish(approved) {
+    card.hidden = true;
+    if (!pending) return;
+    box.disabled = false;
+    const resolve = pending;
+    pending = null;
+    resolve(approved);
+  }
+  finish(false);
+  cancel.onclick = () => finish(false);
+  accept.onclick = () => finish(true);
+  signal.addEventListener('abort', () => finish(false), {once:true});
+  window.addEventListener('resize', () => finish(false), {signal});
+  const section = box.closest('details');
+  section?.addEventListener('toggle', () => { if (!section.open) finish(false); }, {signal});
+  return (display, next) => {
+    if (!display || pending || signal.aborted) return false;
+    if (display.isVirtual || next.restore) return true;
+    const dimensions = size(next.width,next.height) + (next.hiDPI ? ' 2×' : '');
+    message.textContent = ko
+      ? '원격 컴퓨터의 실제 모니터도 ' + dimensions + '로 바뀝니다. 변경할까요?'
+      : 'The physical monitor on the remote computer will also change to ' + dimensions + '. Continue?';
+    box.disabled = true;
+    card.hidden = false;
+    return new Promise(resolve => {
+      pending = resolve;
+      cancel.focus({preventScroll:true});
+      card.scrollIntoView({block:'nearest'});
+    });
+  };
 }
 
 function screenOrientation(scr, win) {
@@ -109,7 +160,7 @@ export function resolveOfferMaxSize(touchViewer, display = null, dataSaver = fal
     : null;
 }
 
-export function displayModeControls(content, id, onChange, initialHost) {
+export function displayModeControls(content, id, onChange, initialHost, onVirtual) {
   const box = document.getElementById('displayMode').content.firstElementChild.cloneNode(true);
   applyDomI18n(box);
   content.append(box);
@@ -122,6 +173,7 @@ export function displayModeControls(content, id, onChange, initialHost) {
   const message = box.querySelector('[data-message]');
   const path = '/api/displays/' + encodeURIComponent(id) + '/mode';
   const controller = new AbortController();
+  const confirmMode = confirmPhysicalMode(box, controller.signal);
   const active = () => !controller.signal.aborted && box.isConnected;
   let busy = false;
   let display = initialHost?.displays?.find((item) => item.id === id);
@@ -148,15 +200,26 @@ export function displayModeControls(content, id, onChange, initialHost) {
     }
   };
 
+  const updateChoice = resolutionPicker(box, {
+    display: () => display, platform: initialHost?.platform || 'macos',
+    signal: controller.signal,
+    apply: mode => apply('resolution', undefined, mode),
+  });
   function render() {
+    updateChoice();
     const dpr = window.devicePixelRatio;
     const { width, height, hiDPI } = target();
     note.hidden = dpr === 1 || dpr === 2;
     syncScaleButtons();
     if (!display) return;
     const noPhysicalModes = !display.isVirtual && Array.isArray(display.modes) && display.modes.length === 0;
-    box.hidden = noPhysicalModes;
-    if (noPhysicalModes) return;
+    const noControls = noPhysicalModes && (!onVirtual || hasVirtual || initialHost?.virtualDisplays === false);
+    box.hidden = noControls;
+    if (noPhysicalModes) {
+      if (modeActions) modeActions.hidden = true;
+      virtual.hidden = true;
+      return;
+    }
     const matched =
       display.width === width &&
       display.height === height &&
@@ -202,7 +265,15 @@ export function displayModeControls(content, id, onChange, initialHost) {
       report(error.message);
     }
   }
-  async function apply(action, nextScale) {
+  async function apply(action, nextScale, choice) {
+    if (!active() || busy) return;
+    const body = choice ||
+      (action === 'restore'
+        ? { restore: true }
+        : action === 'scale'
+          ? { width: display.width, height: display.height, hiDPI: nextScale === '2' }
+          : target());
+    if (action !== 'virtual' && !(await confirmMode(display, body))) return;
     if (!active() || busy) return;
     bumpDisplayModeVersion();
     busy = box.disabled = true;
@@ -212,17 +283,12 @@ export function displayModeControls(content, id, onChange, initialHost) {
     try {
       if (action === 'virtual') {
         const route = hasVirtual ? '/api/displays/virtual/mode' : '/api/displays';
-        const next = await api(route, 'POST', target(matchScale() === '2', true));
+        const next = await api(route, 'POST', choice || target(matchScale() === '2', true));
         if (!active()) return;
-        location.assign('/display/' + encodeURIComponent(next.id));
+        if (onVirtual) await onVirtual(next);
+        else location.assign('/display/' + encodeURIComponent(next.id));
         return;
       }
-      const body =
-        action === 'restore'
-          ? { restore: true }
-          : action === 'scale'
-            ? { width: display.width, height: display.height, hiDPI: nextScale === '2' }
-            : target();
       display = await api(path, 'POST', body);
       bumpDisplayModeVersion();
       if (active()) {
@@ -284,13 +350,20 @@ export function windowsDisplayModes(content, display, onChange, sessionID) {
     return [width, height];
   };
   const controller = new AbortController();
+  content.append(box);
+  const confirmMode = confirmPhysicalMode(box, controller.signal);
   const active = () => !controller.signal.aborted && box.isConnected;
   const winModesCache = windowsDisplayModes._cache || (windowsDisplayModes._cache = new Map());
   let busy = false;
   let availableModes = Array.isArray(display.modes)
     ? display.modes
     : (winModesCache.get(display.id) ?? null);
+  const updateChoice = resolutionPicker(box, {
+    display: () => ({...display, modes:availableModes}), platform:'windows',
+    signal:controller.signal, apply: mode => apply(mode),
+  });
   function render() {
+    updateChoice();
     const [w,h] = target();
     const matched = w === display.pixelWidth && h === display.pixelHeight;
     const modes = Array.isArray(display.modes) ? display.modes : availableModes;
@@ -304,6 +377,11 @@ export function windowsDisplayModes(content, display, onChange, sessionID) {
     select.value = sizeKey(display.pixelWidth,display.pixelHeight);
   }
   async function apply(body) {
+    if (!active() || busy) return;
+    if (!(await confirmMode(display, body))) {
+      if (active()) render();
+      return;
+    }
     if (!active() || busy) return;
     bumpDisplayModeVersion();
     busy = box.disabled = true;
@@ -349,7 +427,6 @@ export function windowsDisplayModes(content, display, onChange, sessionID) {
     Object.assign(currentOption.dataset, { width: display.pixelWidth, height: display.pixelHeight });
     select.append(currentOption);
   }
-  content.append(box);
   render();
   api(base + '/modes').then(modes => {
     if (!active()) return;

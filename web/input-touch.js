@@ -70,6 +70,7 @@ export function installTouchInput({
   function onHardwarePointer(event) {
     if (event.pointerType === 'mouse' && !hardwarePointer) {
       hardwarePointer = true;
+      document.body?.classList?.add('external-pointer');
       renderCursor();
     }
   }
@@ -209,6 +210,7 @@ export function installTouchInput({
       if (!touchViewer || !zoom.frame) return;
       if (hardwarePointer) {
         hardwarePointer = false;
+        document.body?.classList?.remove('external-pointer');
         renderCursor();
       }
       if (event.cancelable) event.preventDefault();

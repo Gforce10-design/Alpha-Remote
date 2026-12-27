@@ -1,6 +1,6 @@
 import { localizeError, localizeUnexpectedResponse } from './i18n.js';
 
-const CLIENT_ID_KEY = 'cokacremote.clientId';
+const CLIENT_ID_KEY = 'alpharemote.clientId';
 const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 let cachedClientId = '';
 
@@ -44,6 +44,20 @@ export function getClientId(storage) {
 // another tab must never restore it from a shared browser profile.
 let session = '';
 let heartbeat;
+let expiryTimer;
+let expires = 0;
+let monotonicDeadline = 0;
+export const loginDurations = [300,900,3600,14400,43200];
+
+export function loginExpired() {
+  return Boolean(session && (Date.now() >= expires || performance.now() >= monotonicDeadline));
+}
+export function requireFreshLogin() {
+  if (!loginExpired()) return false;
+  logout();
+  location.reload();
+  return true;
+}
 let generation = 0;
 export function sessionHeaders() {
   return session ? { 'X-CokacRemote-Session': session } : {};
@@ -52,18 +66,21 @@ export function sessionHeaders() {
 export function logout() {
   generation++;
   clearInterval(heartbeat);
+  clearTimeout(expiryTimer);
+  expires = monotonicDeadline = 0;
   const headers = sessionHeaders();
   if (!session) return;
   session = '';
   fetch('/api/auth/logout', { method: 'POST', headers, keepalive: true, redirect: 'error' }).catch(() => {});
 }
 
-export async function login(password) {
+export async function login(password, duration = 3600) {
+  if (!loginDurations.includes(duration)) throw new Error('Unsupported login duration');
   if (location.protocol !== 'https:') throw new Error('HTTPS required');
   logout();
   const attempt = generation;
   const response = await fetch('/api/auth/password', {
-    method: 'POST', body: new TextEncoder().encode(password), redirect: 'error', cache: 'no-store',
+    method: 'POST', headers: { 'X-AlphaRemote-Login-Seconds': String(duration) }, body: new TextEncoder().encode(password), redirect: 'error', cache: 'no-store',
   });
   const data = await response.json();
   if (!response.ok || !/^[0-9a-f]{64}$/.test(data.session || '')) {
@@ -73,7 +90,17 @@ export async function login(password) {
   }
   if (generation !== attempt) return false;
   session = data.session;
+  const seconds = loginDurations.includes(data.loginSeconds) ? Math.min(data.loginSeconds, duration) : duration;
+  expires = Date.now() + seconds * 1000;
+  monotonicDeadline = performance.now() + seconds * 1000;
+  expiryTimer = setTimeout(() => {
+    if (attempt === generation) {
+      logout();
+      location.reload();
+    }
+  }, seconds * 1000);
   heartbeat = setInterval(async () => {
+    if (requireFreshLogin() || document.hidden) return;
     try {
       const response = await fetch('/api/auth/ping', {
         method: 'POST', headers: sessionHeaders(), cache: 'no-store', redirect: 'error',

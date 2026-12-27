@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import CokacRemote
+@testable import AlphaRemote
 
 /// What another device on the tailnet can do to the requests this host sends it.
 final class PeerHTTPTests: XCTestCase {
@@ -26,7 +26,7 @@ final class PeerHTTPTests: XCTestCase {
                     return HostResponse(status: 302, headers: ["location": "/target"])
                 case "/target":
                     hits.increment()
-                    return HostResponse(status: 200, type: "application/json", body: Data(#"{"service":"cokacremote"}"#.utf8))
+                    return HostResponse(status: 200, type: "application/json", body: Data(#"{"service":"alpharemote"}"#.utf8))
                 case "/big":
                     return HostResponse(status: 200, type: "application/octet-stream", body: Data(count: 200_000))
                 case "/slow":

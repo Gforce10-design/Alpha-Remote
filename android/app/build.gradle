@@ -1,0 +1,69 @@
+plugins { id 'com.android.application' }
+
+// Use the same viewer code as the browser, including the existing password flow.
+def sourceOffer = tasks.register('sourceOffer', Exec) {
+    def target = layout.buildDirectory.file('generated/source/source.zip').get().asFile
+    commandLine 'python3', '../../scripts/source-archive.py', target
+    outputs.file(target)
+    outputs.upToDateWhen { false }
+}
+def bundleViewer = tasks.register('bundleViewer', Sync) {
+    from(sourceOffer)
+    from('../../web') { into 'web' }
+    from('../..') { include 'LICENSE', 'NOTICE.md', 'THIRD_PARTY_LICENSES.md' }
+    into(layout.buildDirectory.dir('generated/viewerAssets'))
+}
+
+android {
+    namespace 'kr.local.alpharemote'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'kr.local.alpharemote'
+        minSdk 28
+        targetSdk 36
+        testInstrumentationRunner 'kr.local.alpharemote.MobileTest'
+        versionCode 9
+        versionName '1.3.5'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging { jniLibs { useLegacyPackaging = true } }
+    sourceSets.main.jniLibs.srcDir('../../mobile/out/android')
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/viewerAssets'))
+    testBuildType 'local'
+    sourceSets.androidTest.assets.srcDir(layout.buildDirectory.dir('generated/testAssets'))
+    if (project.hasProperty('alphaTransportTest')) {
+        sourceSets.androidTest.jniLibs.srcDir('../../mobile/out/test-android')
+    }
+    buildTypes {
+        // For installation by the local owner only. Keep WebView debugging off.
+        local {
+            initWith release
+            debuggable false
+            signingConfig signingConfigs.debug
+        }
+    }
+}
+
+def verifyHost = tasks.register('verifyHost') {
+    doLast {
+        def root = file('../../mobile/out/android')
+        if (!root.isDirectory() || !new File(root,'arm64-v8a/libalphahost.so').isFile() ||
+            !new File(root,'arm64-v8a/libalphabridge.so').isFile()) {
+            throw new GradleException('Build the host first with scripts/build-mobile.sh android')
+        }
+    }
+}
+tasks.named('preBuild') { dependsOn(bundleViewer,verifyHost) }
+def localPeer = tasks.register('localPeer', Copy) {
+    from('../../tests/e2e/mobile-peer.js')
+    into(layout.buildDirectory.dir('generated/testAssets'))
+}
+tasks.matching { it.name == 'preLocalAndroidTestBuild' }.configureEach { dependsOn(localPeer) }
+dependencies {
+    implementation 'androidx.activity:activity:1.12.4'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    testImplementation 'junit:junit:4.13.2'
+}

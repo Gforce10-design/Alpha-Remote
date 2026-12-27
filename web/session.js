@@ -1,9 +1,10 @@
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, isHevcDecodeFailure, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 export { codecName, createHevcFallbackTracker, isHevcDecodeFailure };
-import { api, getClientId, sessionHeaders } from './api.js';
+import { api, getClientId, requireFreshLogin, sessionHeaders } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
+import { hostOfferSDP } from './codec.js';
 import {
   $,
   getOverlay,
@@ -15,6 +16,14 @@ import {
 const AUTO_RECONNECT_DELAYS = [250, 500, 1000, 2000, 3500, 5000];
 const AUTO_RECONNECT_STEADY_DELAY_MS = 5000;
 const AUTO_RECONNECT_MAX_MS = 120000;
+// WebKit can leave connectionState at "connecting" after ICE and the reliable
+// input channel are already carrying data. Require both live transports.
+export function shortcutChannelReady(pc, channel) {
+  return channel.readyState === 'open' &&
+    (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') &&
+    (pc.connectionState === 'connected' || pc.connectionState === 'connecting');
+}
+
 const ALLOWED_CURSOR_SHAPES = new Set([
   'default', 'none', 'text', 'pointer', 'ew-resize', 'ns-resize', 'nwse-resize',
   'nesw-resize', 'move', 'wait', 'progress', 'crosshair', 'not-allowed', 'grab', 'grabbing',
@@ -260,7 +269,7 @@ export function initSession({
   };
 
   const tabId = Math.random().toString(36).slice(2);
-  const tabChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('cokacremote.sessions') : null;
+  const tabChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('alpharemote.sessions') : null;
   const claimTab = (displayId) => tabChannel?.postMessage({ type: 'claim', tabId, displayId });
   if (tabChannel) {
     tabChannel.onmessage = ({ data }) => {
@@ -315,6 +324,7 @@ export function initSession({
       const session = {
         pc,
         sendInput: inputSender(channel, mouseChannel),
+        get inputReady() { return shortcutChannelReady(pc, channel); },
         sendRaw: (text) => {
           if (channel.readyState !== 'open') return false;
           channel.send(text);
@@ -594,7 +604,7 @@ export function initSession({
       // The browser connects to the private UDP candidate in the host answer.
       if (generation !== version) return;
       const request = {
-        sdp: pc.localDescription.sdp,
+        sdp: hostOfferSDP(pc.localDescription.sdp),
         displayID: display.id,
         fps: prefs.fps,
         audio: prefs.audio,
@@ -701,6 +711,7 @@ export function initSession({
   };
 
   const recoverConnection = (event) => {
+    if (document.visibilityState === 'visible' && requireFreshLogin()) return;
     if (document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect || !getDisplay()) return;
     const state = current?.pc?.connectionState;
     if (pendingReconnect || !current || state === 'disconnected' || state === 'failed' || state === 'closed') {
@@ -749,6 +760,7 @@ export function initSession({
   };
   document.addEventListener('visibilitychange', recoverConnection);
   window.addEventListener('online', recoverConnection);
+  window.addEventListener('alpha-resumed', recoverConnection);
 
   return {
     get current() { return current; },

@@ -2003,7 +2003,6 @@ body:not(.touch-mode) .touch-only {
 #keyBar .keyBarArrows button:active {
   background: rgba(255, 255, 255, 0.16);
 }
-body.touch-mode #full,
 body.touch-mode #toolbar .divider {
   display: none;
 }
@@ -2052,3 +2051,195 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
     transition-delay: 0s !important;
   }
 }
+
+/* Mobile viewer and external keyboards */
+#remoteKeysButton {
+  font: 600 21px/1 -apple-system, system-ui, sans-serif;
+  min-width: 36px;
+  justify-content: center;
+}
+#remoteKeysButton.floatingKeys {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 16px);
+  left: max(env(safe-area-inset-left), calc(50% - clamp(147px, 41vw, 162px)));
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 50%;
+  border-color: rgba(175, 210, 255, .44);
+  background: rgba(19, 32, 52, .86);
+  color: #d6e9ff;
+  box-shadow: 0 3px 12px #0004;
+}
+#viewer:has(#keyBar:not([hidden]), #mouseDock.dragging) .floatingKeys,
+#viewer:has(#connection:not([hidden])) :is(#mouseDock, #dockKeyboard, #toolbar, #revealBar) { display: none; }
+#viewer:has(#dockKeyboard.dock-solo) .floatingKeys { left: calc(50% - 82px); }
+body.external-pointer :is(#mouseDock, #dockKeyboard) { display: none; }
+body.external-pointer #remoteKeysButton.floatingKeys,
+body:not(.touch-mode) #remoteKeysButton.floatingKeys {
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  opacity: .65;
+}
+body.external-pointer #remoteKeysButton.floatingKeys:hover { opacity: 1; }
+#remoteKeys {
+  inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  margin: auto;
+  transform: none;
+  padding: 16px;
+  width: min(410px, 100% - 24px);
+  max-height: calc(100% - 24px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background: #141820;
+  border: 1px solid #383e48;
+  border-radius: 22px;
+  animation: none;
+}
+#remoteKeys::backdrop { background: #04081077; }
+.rkHead, .rkRow, .rkMods {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.rkHead { font-size: 18px; }
+#remoteKeys .rkClose {
+  font-size: 22px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  padding: 0;
+  line-height: 1;
+}
+.rkHint, .rkFoot { font-size: 13px; color: #b6c3d4; }
+.rkFoot { font-size: 12px; margin-top: 6px; }
+.rkGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin: 16px 0 10px;
+}
+.rkGrid button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  position: relative;
+  border-radius: 12px;
+  padding: 12px 8px 9px;
+  font-size: 14px;
+  gap: 6px;
+  line-height: 1.35;
+}
+.rkGrid button:nth-child(-n+3) { color: #dcecff; background: #193759; border-color: #2f5785; }
+.rkGrid button small { color: #c7d5e9; font-size: 12px; font-weight: 450; }
+.rkGrid kbd {
+  position: absolute;
+  bottom: 8px;
+  right: 7px;
+  font: 600 11px/17px ui-monospace, monospace;
+  background: #ffffff13;
+  border: 1px solid #ffffff27;
+  border-radius: 5px;
+  min-width: 18px;
+}
+#remoteKeys details { border-block: 1px solid #ffffff1c; margin-bottom: 10px; font-size: 14px; }
+#remoteKeys summary { padding: 13px 0; }
+#remoteKeys .rkRow { font-size: 14px; }
+#remoteKeys select, #remoteKeys .rkRow button, #remoteKeys .rkMods button {
+  min-height: 42px;
+  padding: 6px;
+  font-size: 14px;
+}
+#remoteKeys .rkMods button { flex: 1; }
+#remoteKeys .rkMods button[aria-pressed=true], #remoteKeys .rkRow button { background: #1d59b0; }
+#remoteKeys details .rkRow { margin: 8px 0 12px; }
+#remoteKeys details .rkRow > * { flex: 1; }
+#remoteKeys .rkRow select { min-width: 86px; }
+#connection { overflow: auto; touch-action: pan-y; place-items: safe center; }
+#authToken { font-size: 16px; }
+#authHost { color: #b9cce6; font-size: 12px; overflow-wrap: anywhere; }
+#authRoute:not([hidden]) { display: grid; padding: 12px 10px; gap: 4px; background: #142945; border: 1px solid #2e537d; border-radius: 12px; }
+.authPath { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 15px; line-height: 1.38; font-weight: 650; }
+.authPath span { color: #84d1ff; font-size: 18px; }
+#authSource { flex: none; color: #abcdf7; }
+#authTarget { color: #f7fbff; min-width: 0; overflow-wrap: anywhere; }
+#authMode { font-size: 12px; color: #7ae7cf; line-height: 1.5; }
+#authRoute[data-read-only="true"] #authMode { color: #ffcd80; }
+.connectionCard:has(#authForm:not([hidden])) { min-width: 0; width: min(360px, 100%); box-sizing: border-box; }
+.connectionCard .authForm { width: 100%; min-width: 0; }
+@media(max-height:540px) {
+  #authRoute:not([hidden]) { padding: 5px 8px; }
+  .authPath { font-size: 14px; }
+  #authRoute[data-read-only="false"] #authMode { display: none; }
+}
+#connection:has(#authForm:not([hidden])) .connectionCard { border-color: #384861; }
+#connection:has(#authForm:not([hidden])) .connectionBadge { display: none; }
+#authSubmit { min-height: 44px; }
+@media (max-height: 500px) {
+  #connection { padding: 8px; }
+  .connectionCard { padding: 14px; gap: 8px; }
+  .connectionCard:has(#authForm:not([hidden])) .connectionBadge { display: none; }
+  #remoteKeys { padding: 10px 14px; }
+  .rkGrid { margin: 8px 0; }
+  .rkGrid button { padding-block: 6px; gap: 2px; }
+  .rkGrid kbd { bottom: 4px; }
+}
+@media (max-width: 760px) {
+  #toolbar { overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+  #toolbar > button { flex-shrink: 0; }
+}
+@media (max-width: 380px) {
+  #remoteKeys { padding: 12px; }
+  .rkGrid { gap: 5px; }
+  .rkGrid button { font-size: 13px; padding-inline: 6px; }
+  .rkGrid button small, .rkGrid kbd { font-size: 10px; }
+  #toolbar #qualityButton .btnLabel { display: none; }
+  #toolbar #qualityButton .icon { display: inline; }
+  #toolbar #remoteKeysButton { min-width: 36px; padding: 0; }
+  #remoteKeysButton.floatingKeys { left: max(4px, calc(50% - 147px)); }
+}
+
+#remoteKeys .rkTransfer { margin: 10px 0; }
+#remoteKeys .rkTransfer button { background: #253952; min-width: 0; padding-inline: 7px; }
+#remoteKeys .rkTransfer button:first-child { background: #1b549e; }
+.rkGrid button small { max-width: calc(100% - 16px); overflow-wrap: anywhere; }
+@media(max-width: 420px) { .rkGrid button small { font-size: 10px; } }
+#loginTime { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+#loginTime select { padding: 8px 34px 8px 12px; min-height: 44px; font-size: 16px; }
+#loginHint { text-align: start; line-height: 1.5; font-size: 12.5px; color: #b0bdd2; word-break: keep-all; margin: 0 0 6px; }
+@media (max-height: 420px) {
+  .connectionCard:has(#authForm:not([hidden])) { padding-block: 10px; }
+  #loginHint { font-size: 11px; }
+  #connection:has(#authForm:not([hidden])) .connectionBrand { display: none; }
+}
+.alphaResolution { display: grid; width: 100%; min-width: 0; gap: 8px; margin-top: 12px; }
+.alphaResolution select, .alphaResolution button { width: 100%; min-width: 0; min-height: 42px; font-size: 14px; }
+.alphaResolution button:not(:disabled) { background-color: #1c58ac; }
+.alphaResolution p { word-break: keep-all; }
+.alphaViewHeading { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; }
+.alphaViewHeading strong, .alphaSectionTitle { font-size: 14px; font-weight: 600; }
+.alphaSectionTitle { margin: 0 0 6px; }
+.alphaViewHeading .rowMeta { font-size: 12px; color: #c0c6cf; }
+.alphaViewHeading .alphaViewDone { font-size: 13px; color: #a9d7ff; padding: 7px 9px; min-height: 36px; }
+.alphaLocalZoom, .alphaPan:not([hidden]) { display: flex; gap: 6px; margin: 8px 0; }
+.alphaLocalZoom button, .alphaPan button { flex: 1; min-width: 0; min-height: 42px; padding: 5px 7px; font-size: 14px; }
+.alphaLocalZoom button[aria-pressed="true"], .alphaPan button[aria-pressed="true"] {
+  background-color: #214d87; border-color: #689ee3; color: white;
+}
+.alphaViewHelp, .alphaVirtualHelp { word-break: keep-all; line-height: 1.5; }
+#panelContent details.alphaHostModes summary { cursor: pointer; color: #ffca8e; padding: 7px 2px; font-size: 14px; }
+#panelContent .alphaResolution select { max-width: 100%; }
+.alphaConfirm:not([hidden]) { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; padding: 12px; border-radius: 12px; background: #423426; }
+.alphaConfirm p { grid-column: 1/-1; margin: 0 0 4px; font-size: 14px; line-height: 1.5; word-break: keep-all; }
+.alphaConfirm button { padding: 7px 4px; min-height: 42px; }
+.alphaConfirm [data-confirm-monitor] { background-color: #fac47d; color: #30200c; }
+.alphaConfirm [data-confirm-monitor]:hover:not(:disabled) { background-color: #ffdcac; }
+
+body.read-only :is(#remoteKeysButton, #mouseButton, #mouseDock, #dockKeyboard, #touchCursor),
+body.phone-target #dockKeyboard { display:none !important; }

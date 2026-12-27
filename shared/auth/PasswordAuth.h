@@ -9,6 +9,7 @@ extern "C" {
 
 typedef struct tr_auth tr_auth;
 #define TR_AUTH_HEADER "X-CokacRemote-Session"
+#define AR_LIFETIME_HEADER "X-AlphaRemote-Login-Seconds"
 #define TR_AUTH_COOKIE "__Secure-tr_download"
 #define TR_AUTH_RECORD_CAP 128
 #define TR_PASSWORD_MIN 8      // bytes of UTF-8
@@ -40,6 +41,10 @@ typedef struct {
     char cookie[192];
     char json[192];
 } tr_auth_reply;
+// A fixed, explicitly selected application lifetime. No persistent login cookie.
+int ar_auth_route(tr_auth *auth, const char *peer, const char *method, const char *path,
+                  const char *session, const char *download_cookie, const char *lifetime,
+                  const char *body, size_t length, tr_auth_reply *out);
 int tr_auth_route(tr_auth *auth, const char *peer, const char *method, const char *path,
                   const char *session, const char *download_cookie,
                   const char *body, size_t length, tr_auth_reply *out);

@@ -1,0 +1,10 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape>
+            <corners android:radius="16dp"/>
+            <stroke android:width="2dp" android:color="#71ADFF"/>
+            <solid android:color="#151E2D"/>
+        </shape>
+    </item>
+    <item android:drawable="@drawable/surface"/>
+</selector>
