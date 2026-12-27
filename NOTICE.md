@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.6, 28 December 2026
+
+Android clears the remote touch choice after each screen sharing request and after notification denial. Windows keeps the user session check separate from the file and stream checks. Regression tests cover WebView reloads, keyboard layouts, and Unicode file transfers.
+
 ## Alpha Remote 1.3.5, 27 December 2026
 
 The connection list and login UI distinguish the device operating the viewer from the host sharing its screen. Mobile hosts publish a display name, device kind and existing permission mode through their private, same-owner device endpoint. The change does not rename Tailscale nodes. Android adds local aliases and a sharing indicator on the device list. Apple, Windows and Linux clients display connection direction and role.
