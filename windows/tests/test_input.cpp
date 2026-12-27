@@ -1,4 +1,5 @@
 #include "../host/rtc/Input.h"
+#include "InteractiveDesktop.h"
 
 #include <atomic>
 #include <cmath>
@@ -117,6 +118,11 @@ void testScanCodeMapping() {
 
     // Letters, digits, numpad digits, function keys
     assertScanKey(input, sink, "KeyA", 0x1E, false);
+    // Cover every physical key in the Spanish dead-key and AltGr cases
+    // even when the Windows desktop translation tests cannot run.
+    assertScanKey(input, sink, "KeyE", 0x12, false);
+    assertScanKey(input, sink, "KeyU", 0x16, false);
+    assertScanKey(input, sink, "Digit2", 0x03, false);
     assertScanKey(input, sink, "KeyQ", 0x10, false);
     assertScanKey(input, sink, "KeyZ", 0x2C, false);
     assertScanKey(input, sink, "KeyM", 0x32, false);
@@ -389,13 +395,27 @@ void testMouseButtonsAndXButtons() {
 struct ScopedKeyboardLayout {
     HKL hkl = nullptr;
     bool loadedByUs = false;
+    DWORD loadError = ERROR_SUCCESS;
 
     explicit ScopedKeyboardLayout(const wchar_t* klid) {
+        // Reuse a matching active layout, never a different layout of the
+        // same language (e.g. US Dvorak). No system-wide layout switch.
+        wchar_t active[KL_NAMELENGTH]{};
+        if (GetKeyboardLayoutNameW(active) && lstrcmpiW(active, klid) == 0) {
+            hkl = GetKeyboardLayout(0);
+            if (hkl) return;
+        }
         int count = GetKeyboardLayoutList(0, nullptr);
         std::vector<HKL> existing(count > 0 ? static_cast<size_t>(count) : 0u);
-        if (count > 0) GetKeyboardLayoutList(count, existing.data());
+        if (count > 0) {
+            const int copied = GetKeyboardLayoutList(count, existing.data());
+            CHECK(copied > 0 && copied <= count);
+            existing.resize(static_cast<size_t>(copied));
+        }
 
+        SetLastError(ERROR_SUCCESS);
         hkl = LoadKeyboardLayoutW(klid, KLF_NOTELLSHELL);
+        if (!hkl) loadError = GetLastError();
         if (hkl) {
             bool already = false;
             for (HKL cur : existing) {
@@ -442,14 +462,22 @@ std::wstring pressAndTranslate(Input& input, RecordedSink& sink, HKL hkl, std::s
     return translateEmittedKey(hkl, sink.events[0], shift, altGr);
 }
 
-void testLayoutTranslationMatrix() {
+int testLayoutTranslation(bool spanish) {
     RecordedSink sink;
     Input input(RECT{0, 0, 1920, 1080}, &RecordedSink::callback, &sink);
+    const char* id = spanish ? "0000040A" : "00000409";
+    ScopedKeyboardLayout layout(spanish ? L"0000040A" : L"00000409");
+    if (!layout.hkl) {
+        const bool unavailable = test_desktop::isServiceStation() && layout.loadError == ERROR_SUCCESS;
+        std::fprintf(stderr, "%s layout=%s LoadKeyboardLayoutW error=%lu %s\n",
+                     unavailable ? "SKIP" : "FAIL", id, layout.loadError,
+                     unavailable ? "no-interactive-desktop" : "layout-unavailable");
+        return unavailable ? test_desktop::kUnavailable : 1;
+    }
 
     // Spanish (Spain) 0000040A
-    {
-        ScopedKeyboardLayout es(L"0000040A");
-        CHECK(es.hkl != nullptr);
+    if (spanish) {
+        const auto& es = layout;
         CHECK(pressAndTranslate(input, sink, es.hkl, "Semicolon", false) == L"\u00F1"); // ñ
         CHECK(pressAndTranslate(input, sink, es.hkl, "Semicolon", true) == L"\u00D1");  // Ñ
         CHECK(pressAndTranslate(input, sink, es.hkl, "IntlBackslash", false) == L"<");
@@ -478,12 +506,8 @@ void testLayoutTranslationMatrix() {
         // AltGr combinations
         CHECK(pressAndTranslate(input, sink, es.hkl, "Digit2", false, true) == L"@");
         CHECK(pressAndTranslate(input, sink, es.hkl, "KeyE", false, true) == L"\u20AC"); // €
-    }
-
-    // US English 00000409
-    {
-        ScopedKeyboardLayout us(L"00000409");
-        CHECK(us.hkl != nullptr);
+    } else {
+        const auto& us = layout;
         CHECK(pressAndTranslate(input, sink, us.hkl, "Semicolon", false) == L";");
         CHECK(pressAndTranslate(input, sink, us.hkl, "Semicolon", true) == L":");
         CHECK(pressAndTranslate(input, sink, us.hkl, "Slash", false) == L"/");
@@ -497,6 +521,8 @@ void testLayoutTranslationMatrix() {
         CHECK(pressAndTranslate(input, sink, us.hkl, "Backquote", false) == L"`");
         CHECK(pressAndTranslate(input, sink, us.hkl, "Backquote", true) == L"~");
     }
+    std::printf("PASS translation-complete layout=%s\n", id);
+    return 0;
 }
 
 struct LiveCapture {
@@ -806,16 +832,25 @@ void testMagnify() {
 
 int main(int argc, char** argv) {
     const bool sinkOnly = argc == 2 && std::strcmp(argv[1], "--recorded-only") == 0;
+    if (argc == 2 && std::strcmp(argv[1], "--layout-es") == 0) return testLayoutTranslation(true);
+    if (argc == 2 && std::strcmp(argv[1], "--layout-us") == 0) return testLayoutTranslation(false);
+    const bool live = argc == 2 && std::strcmp(argv[1], "--live") == 0;
+    if (argc > 1 && !sinkOnly && !live) return 2;
     testMobileSelectionShortcut();
     testScanCodeMapping();
     testHeldKeysRepeatReleaseAndMalformed();
     testMouseButtonsAndXButtons();
-    if (!sinkOnly) testLayoutTranslationMatrix();
     testFractionalWheelAndClose();
     testMagnify();
     if (sinkOnly) {
         std::printf("PASS recorded input only (%d checks, keyboard layouts excluded)\n", g_checks);
-    } else if (argc > 1 && std::strcmp(argv[1], "--live") == 0) {
+        return 0;
+    }
+    const int es = testLayoutTranslation(true);
+    const int us = testLayoutTranslation(false);
+    if (es == 1 || us == 1) return 1;
+    if (es || us) return test_desktop::kUnavailable;
+    if (live) {
         testLiveSendInput();
         std::printf("PASS test_input + --live (%d checks)\n", g_checks);
     } else {

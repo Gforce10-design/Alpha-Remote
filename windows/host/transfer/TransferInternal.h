@@ -1,4 +1,5 @@
 #pragma once
+#include "Transfer.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <string>
@@ -6,6 +7,10 @@
 #include <vector>
 
 namespace tv::transfer_detail {
+
+// Filesystem portion of an already-authorized download. Production callers
+// must use Transfer::openDownload, which scopes access to the session user.
+std::optional<Transfer::OpenedDownload> openCheckedDownloadFile(const Transfer::DownloadEntry& entry);
 
 bool isLocalSystemProcess(bool& out, std::string* err = nullptr);
 HANDLE querySessionUserToken();

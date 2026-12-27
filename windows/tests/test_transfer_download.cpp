@@ -1,7 +1,9 @@
 #include "TailHTTP.h"
+#include "I18n.h"
 #include "WinFs.h"
 #include "transfer/Transfer.h"
 #include "transfer/TransferInternal.h"
+#include "InteractiveDesktop.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -38,7 +40,31 @@ bool writeAllFile(const std::wstring& path, const std::string& content) {
     return ok && written == content.size();
 }
 
-void testOpenDownloadValidAndResponseStream() {
+void verifyStream(const std::optional<tv::Transfer::OpenedDownload>& opened,
+                  const std::string& payload, const std::string& name) {
+    CHECK(opened.has_value());
+    if (!opened) return;
+    CHECK(opened->handle != INVALID_HANDLE_VALUE);
+    CHECK(opened->name == name);
+    CHECK(opened->size == payload.size());
+    tv::http::Response res;
+    CHECK(res.file(opened->handle, "application/octet-stream"));
+    CHECK(res.fileSize == payload.size());
+    CHECK(res.provider != nullptr);
+    std::string streamed;
+    size_t chunks = 0;
+    if (res.provider) {
+        CHECK(res.provider([&](const char* data, size_t len) {
+            ++chunks;
+            streamed.append(data, len);
+            return true;
+        }));
+    }
+    CHECK(streamed == payload);
+    if (payload.size() > 65536) CHECK(chunks > 1);
+}
+
+void testOpenDownloadValidAndResponseStream(bool serviceStation, bool registeredOnly) {
     std::wstring dir = makeTempDir(L"valid");
     std::wstring filePath = tv::fs::join(dir, L"文件 café.png");
     const std::string payload = "alpharemote-download-payload-0123456789";
@@ -48,25 +74,29 @@ void testOpenDownloadValidAndResponseStream() {
     CHECK(!transfer.openDownload("").has_value());
     CHECK(!transfer.openDownload("nonexistent").has_value());
 
-    auto opened = transfer.openDownload("known");
-    CHECK(opened.has_value());
-    if (opened) {
-        CHECK(opened->handle != INVALID_HANDLE_VALUE);
-        CHECK(opened->name == "文件 café.png");
-        CHECK(opened->size == payload.size());
-
-        tv::http::Response res;
-        CHECK(res.file(opened->handle, "application/octet-stream"));
-        CHECK(res.fileSize == payload.size());
-        CHECK(res.provider != nullptr);
-        std::string streamed;
-        if (res.provider) {
-            CHECK(res.provider([&](const char* data, size_t len) {
-                streamed.append(data, len);
-                return true;
-            }));
-        }
-        CHECK(streamed == payload);
+    // The actual host must deny an unattended LocalSystem session even when
+    // the underlying file is readable. Never change that guard for fixtures.
+    auto registered = transfer.openDownload("known");
+    if (serviceStation) {
+        CHECK(!registered.has_value());
+        if (registered) CloseHandle(registered->handle);
+    } else {
+        verifyStream(registered, payload, "文件 café.png");
+    }
+    if (!registeredOnly) {
+        // Independent of session availability, exercise the real path checks
+        // and HTTP provider using only files created by this test process.
+        verifyStream(tv::transfer_detail::openCheckedDownloadFile({filePath, "文件 café.png"}),
+                     payload, "文件 café.png");
+        const std::string name = "한글 사진 ①.png";
+        const auto second = tv::fs::join(dir, tv::i18n::toWide(name));
+        CHECK(tv::fs::filename(second) == L"한글 사진 ①.png");
+        const auto roundTrip = tv::i18n::toUtf8(tv::fs::filename(second));
+        CHECK(roundTrip == name);
+        // Split a UTF-8 character across the 64 KiB file provider boundary.
+        const auto bytes = std::string(65535, 'x') + "한글 café";
+        CHECK(writeAllFile(second, bytes));
+        verifyStream(tv::transfer_detail::openCheckedDownloadFile({second, roundTrip}), bytes, name);
     }
 
     tv::fs::removeAll(dir);
@@ -79,10 +109,13 @@ void testOpenDownloadRejectsMissingDirAndSymlink() {
     tv::Transfer transfer(dir);
     // Missing file
     CHECK(!transfer.openDownload("known").has_value());
+    const tv::Transfer::DownloadEntry entry{target, "文件 café.png"};
+    CHECK(!tv::transfer_detail::openCheckedDownloadFile(entry).has_value());
 
     // Directory at registered path
     CHECK(CreateDirectoryW(target.c_str(), nullptr) != FALSE);
     CHECK(!transfer.openDownload("known").has_value());
+    CHECK(!tv::transfer_detail::openCheckedDownloadFile(entry).has_value());
     CHECK(RemoveDirectoryW(target.c_str()) != FALSE);
 
     // Symlink at registered path (when unprivileged symlink creation is allowed)
@@ -90,7 +123,11 @@ void testOpenDownloadRejectsMissingDirAndSymlink() {
     CHECK(writeAllFile(realFile, "secret"));
     if (CreateSymbolicLinkW(target.c_str(), realFile.c_str(), SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
         CHECK(!transfer.openDownload("known").has_value());
+        CHECK(!tv::transfer_detail::openCheckedDownloadFile(entry).has_value());
+        std::printf("DIAG symlink_exercised=1\n");
         DeleteFileW(target.c_str());
+    } else {
+        std::printf("DIAG symlink_exercised=0\n");
     }
 
     // Invalid handles to TailHTTP::Response::file
@@ -190,8 +227,22 @@ void testUploadFilenameStripsBidiControlsAndPreservesUnicode() {
 
 } // namespace
 
-int main() {
-    testOpenDownloadValidAndResponseStream();
+int main(int argc, char** argv) {
+    bool isSystem = false;
+    if (!tv::transfer_detail::isLocalSystemProcess(isSystem)) return 1;
+    const bool service = isSystem && test_desktop::isServiceStation();
+    const bool registeredOnly = argc == 2 && std::strcmp(argv[1],"--registered-only") == 0;
+    if (argc > 1 && !registeredOnly) return 2;
+    if (registeredOnly && service) {
+        std::printf("SKIP registered download: no-interactive-desktop\n");
+        return test_desktop::kUnavailable;
+    }
+    testOpenDownloadValidAndResponseStream(service,registeredOnly);
+    if (registeredOnly) {
+        if (gFailures) return 1;
+        std::printf("PASS registered download and HTTP stream\n");
+        return 0;
+    }
     testOpenDownloadRejectsMissingDirAndSymlink();
     testParseClipboardFileLines();
     testUploadFilenameStripsBidiControlsAndPreservesUnicode();
@@ -199,6 +250,8 @@ int main() {
         std::fprintf(stderr, "%d test(s) failed.\n", gFailures);
         return 1;
     }
-    std::printf("All TransferDownload tests passed.\n");
+    std::printf("DIAG unicode_streams=2\nDIAG service_denial_verified=%d\n",service);
+    std::printf("PASS TransferDownload: Unicode files and HTTP stream, %s\n",
+                service ? "service access denied; desktop registration not exercised" : "registered download");
     return 0;
 }

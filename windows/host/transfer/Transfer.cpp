@@ -612,10 +612,16 @@ std::optional<Transfer::OpenedDownload> Transfer::openDownload(const std::string
 
     SessionUserImpersonation impersonate(/*requireInService=*/fixtureDirectory_.empty());
     if (!impersonate.ok) return std::nullopt;
+    return transfer_detail::openCheckedDownloadFile(*found);
+}
+
+std::optional<Transfer::OpenedDownload> transfer_detail::openCheckedDownloadFile(const Transfer::DownloadEntry& entry) {
+    using OpenedDownload = Transfer::OpenedDownload;
+    if (entry.path.empty()) return std::nullopt;
 
     constexpr DWORD kShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     constexpr DWORD kBaseFlags = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN;
-    HANDLE h = CreateFileW(found->path.c_str(), GENERIC_READ, kShare, nullptr, OPEN_EXISTING,
+    HANDLE h = CreateFileW(entry.path.c_str(), GENERIC_READ, kShare, nullptr, OPEN_EXISTING,
                            kBaseFlags | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE) return std::nullopt;
 
@@ -637,7 +643,7 @@ std::optional<Transfer::OpenedDownload> Transfer::openDownload(const std::string
         }
         const bool isCloudPlaceholder = (tagInfo.ReparseTag & 0xFFFF0FFFUL) == 0x9000001AUL;
         if (!isCloudPlaceholder) return closeAndFail();
-        HANDLE hydrated = CreateFileW(found->path.c_str(), GENERIC_READ, kShare, nullptr, OPEN_EXISTING, kBaseFlags,
+        HANDLE hydrated = CreateFileW(entry.path.c_str(), GENERIC_READ, kShare, nullptr, OPEN_EXISTING, kBaseFlags,
                                       nullptr);
         if (hydrated == INVALID_HANDLE_VALUE) return closeAndFail();
         BY_HANDLE_FILE_INFORMATION hydratedInfo{};
@@ -659,7 +665,7 @@ std::optional<Transfer::OpenedDownload> Transfer::openDownload(const std::string
 
     LARGE_INTEGER sz{};
     if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0) return closeAndFail();
-    return OpenedDownload{h, found->name, static_cast<uint64_t>(sz.QuadPart)};
+    return OpenedDownload{h, entry.name, static_cast<uint64_t>(sz.QuadPart)};
 }
 
 } // namespace tv
