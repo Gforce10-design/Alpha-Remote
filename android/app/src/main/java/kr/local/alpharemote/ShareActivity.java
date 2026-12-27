@@ -18,6 +18,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.TextView;
 import androidx.activity.ComponentActivity;
+import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import java.nio.ByteBuffer;
@@ -27,10 +28,14 @@ import java.util.Arrays;
 
 public final class ShareActivity extends ComponentActivity {
     private final ActivityResultLauncher<String> notifications = registerForActivityResult(
-        new ActivityResultContracts.RequestPermission(), granted -> {
-            if (granted) requestProjection();
-            else this.status.setText(R.string.need_notifications);
-        });
+        new ActivityResultContracts.RequestPermission(), this::notificationResult);
+    void notificationResult(boolean granted) {
+        if (granted) requestProjection();
+        else {
+            consumeTouchChoice();
+            status.setText(R.string.need_notifications);
+        }
+    }
     private void requestProjection() {
         requesting = true;
         MediaProjectionManager manager=getSystemService(MediaProjectionManager.class);
@@ -45,34 +50,43 @@ public final class ShareActivity extends ComponentActivity {
     private EditText field;
     private CheckBox control;
     private Button start, stop, access;
+    // One choice belongs to one projection request. The Activity may survive
+    // cancellation, stopping from the notification, or the device locking.
+    boolean consumeTouchChoice() {
+        boolean chosen = control.isChecked();
+        control.setChecked(false);
+        return chosen;
+    }
     private final ActivityResultLauncher<Intent> prompt = registerForActivityResult(
-        new ActivityResultContracts.StartActivityForResult(), result -> {
-            requesting = false;
-            if (result.getResultCode()!=Activity.RESULT_OK || result.getData()==null) {
-                field.getText().clear();
-                status.setText(R.string.share_cancelled);
-                return;
-            }
-            CharBuffer chars = CharBuffer.wrap(field.getText());
-            ByteBuffer utf = StandardCharsets.UTF_8.encode(chars);
-            byte[] once=new byte[utf.remaining()];
-            utf.get(once);
-            if (utf.hasArray()) Arrays.fill(utf.array(), (byte)0);
+        new ActivityResultContracts.StartActivityForResult(), this::projectionResult);
+    void projectionResult(ActivityResult result) {
+        requesting = false;
+        boolean requestedTouch = consumeTouchChoice();
+        if (result.getResultCode()!=Activity.RESULT_OK || result.getData()==null) {
             field.getText().clear();
-            boolean enabled = control.isChecked() && RemoteTouch.available();
-            if (once.length < 8 || once.length > 1024 || !ScreenShareService.stage(once,enabled)) {
-                Arrays.fill(once,(byte)0);
-                status.setText(R.string.share_cancelled);
-                return;
-            }
-            try {
-                startForegroundService(new Intent(this,ScreenShareService.class)
-                    .putExtra("capture",result.getData()));
-            } catch (RuntimeException e) {
-                ScreenShareService.cancelPending();
-                status.setText(R.string.share_cancelled);
-            }
-        });
+            status.setText(R.string.share_cancelled);
+            return;
+        }
+        CharBuffer chars = CharBuffer.wrap(field.getText());
+        ByteBuffer utf = StandardCharsets.UTF_8.encode(chars);
+        byte[] once=new byte[utf.remaining()];
+        utf.get(once);
+        if (utf.hasArray()) Arrays.fill(utf.array(), (byte)0);
+        field.getText().clear();
+        boolean enabled = requestedTouch && RemoteTouch.available();
+        if (once.length < 8 || once.length > 1024 || !ScreenShareService.stage(once,enabled)) {
+            Arrays.fill(once,(byte)0);
+            status.setText(R.string.share_cancelled);
+            return;
+        }
+        try {
+            startForegroundService(new Intent(this,ScreenShareService.class)
+                .putExtra("capture",result.getData()));
+        } catch (RuntimeException e) {
+            ScreenShareService.cancelPending();
+            status.setText(R.string.share_cancelled);
+        }
+    }
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             render();

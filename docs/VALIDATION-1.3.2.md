@@ -72,7 +72,45 @@ python3 tests/linux/verify_display_stream.py --repeat 3
 
 일반 사용자의 Windows 바탕화면에서 Windows 시험용 묶음의 Run-Checks.cmd를 실행합니다. 결과는 같은 폴더의 Alpha-Remote-result.txt에 남습니다. 자동 전송하지 않습니다. 실제 키를 보내는 옵션은 사용하지 않습니다.
 
-`test_input.exe --recorded-only`는 합성 입력의 Windows 키 코드와 키 해제 순서를 검사합니다. `test_input.exe`는 이와 별개로 언어별 키보드 배열 변환까지 검사합니다. 서비스 환경에서 배열을 불러오지 못하면 일반 사용자 환경에서 다시 실행해야 합니다. 파일 시험 역시 임시 사용자 파일의 열기·내용 비교를 포함합니다. 비대화형 서비스에서의 실패를 데스크톱 통과로 기록하지 않습니다.
+아래 검사는 이 소스에서 새로 빌드한 Windows 시험 실행 파일을 사용합니다. 기존 1.3.5 시험용 ZIP에는 새 명령이 들어 있지 않습니다. 한 검사가 다른 검사의 결과를 가리지 않도록 각각 실행합니다.
+
+```powershell
+./test_input.exe --recorded-only
+./test_input.exe --layout-es
+./test_input.exe --layout-us
+./test_transfer_download.exe
+./test_transfer_download.exe --registered-only
+```
+
+- `--recorded-only`는 모의 입력 기록으로 키 코드와 누름·해제 순서를 확인합니다. 실제 키는 보내지 않습니다.
+- `--layout-es`와 `--layout-us`는 Windows가 해당 배열을 실제로 불러온 경우에만 문자 변환을 검사합니다. 스페인어에는 악센트 조합과 AltGr가 포함됩니다.
+- 파일 시험은 직접 만든 유니코드 파일 두 개의 이름·크기·HTTP 응답 내용을 검사합니다. 비대화형 LocalSystem 환경에서는 등록된 경로가 사용자 세션 없이 열리지 않는지도 확인합니다. `--registered-only`는 일반 로그인 환경에서 등록된 파일을 열어 전송하는 별도 검사입니다.
+- 종료 코드 0은 통과, 1은 실패입니다. 비대화형 Windows 세션 0으로 확인되고 해당 기능을 실행할 수 없는 경우 77을 반환합니다. CTest에서 이를 미실행으로 분류합니다. 로그인된 Windows 바탕화면에서 77이 나온 항목을 다시 확인합니다. 강제로 권한을 변경하거나 서비스에 대화형 데스크톱을 부여하지 않습니다.
+
+## 6.1 Android 모의 호스트 응답과 공유 선택
+
+일회용 Android 에뮬레이터에 이 소스에서 빌드한 앱과 시험 APK를 설치합니다. `EMULATOR`에는 해당 에뮬레이터의 일련번호를 지정합니다. 첫 요청부터 시험 페이지 하나만 사용합니다. 프로덕션 앱에는 응답을 지연시키는 옵션이 없습니다.
+
+```sh
+runner=kr.local.alpharemote.test/kr.local.alpharemote.MobileTest
+adb -s "$EMULATOR" shell am instrument -w -e targetPlatform windows "$runner"
+adb -s "$EMULATOR" shell am instrument -w -e targetPlatform windows -e callbackProbe late-read "$runner"
+adb -s "$EMULATOR" shell am instrument -w -e targetPlatform windows -e callbackProbe lost-read "$runner"
+adb -s "$EMULATOR" shell am instrument -w -e targetPlatform windows -e callbackProbe lost-action "$runner"
+adb -s "$EMULATOR" shell am instrument -w -e reloadDisplay yes "$runner"
+adb -s "$EMULATOR" shell am instrument -w -e checkShareForm yes "$runner"
+```
+
+| 시험 | 기대 결과 |
+| --- | --- |
+| 기본 실행 | 결과 코드 −1, 로그인과 영상·입력·복귀 확인 |
+| late-read | 첫 읽기 응답만 3.35초 늦춥니다. 원래 12초 제한 안에서 다시 확인하고 −1을 반환합니다. `readTimeouts`는 1 이상입니다 |
+| lost-read | 계속 응답이 없으면 `condition timeout at local only`와 조회·누락 횟수를 출력하고 결과 코드 0으로 실패합니다 |
+| lost-action | 로그인 응답이 없으면 `action timeout at login submit`으로 한 번 실패합니다. 로그인·탭은 다시 보내지 않습니다 |
+| reloadDisplay | 모의 호스트에 로그인하고 `/display/main`에서 새로고침합니다. 새 모의 호스트와 빈 로그인 창을 확인합니다. 5분 만료 시험은 1절에서 따로 실행합니다 |
+| checkShareForm | 실제 공유 화면에 알림 거부, 공유 취소, 공유 데이터 누락 결과를 모의로 전달합니다. 터치 선택이 해제되고 공유가 시작되지 않아야 합니다. 시스템 권한은 요청하지 않습니다 |
+
+누락 시험 두 건은 실패를 의도적으로 유발합니다. 일반 회귀 시험 통과 건수에 합산하지 않습니다. 실제 최초 시간 초과의 발생 단계는 이전 기록에 남아 있지 않습니다.
 
 ## 7. 모바일 1.3.4 HTTPS·브라우저 조합 시험
 

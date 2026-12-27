@@ -18,18 +18,23 @@ import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** A separate test APK drives the installed, non-debuggable local viewer. */
 public final class MobileTest extends Instrumentation {
     private static final String ORIGIN = "https://mobile.test/";
     private boolean shareSetup;
+    private boolean shareForm;
     private boolean external;
     private boolean realTime;
+    private boolean reloadDisplay;
     private boolean syntheticVideo;
     private boolean sandboxTransport;
     private String preview;
@@ -46,41 +51,97 @@ public final class MobileTest extends Instrumentation {
             return buf.toString("UTF-8");
         }
     }
-    private WebView find(View root) {
-        if (root instanceof WebView view) return view;
-        if (root instanceof ViewGroup group) {
-            for (int i = 0; i < group.getChildCount(); i++) {
-                WebView found = find(group.getChildAt(i));
-                if (found != null) return found;
-            }
-        }
-        return null;
-    }
-    private String js(String expression) throws Exception {
+    private static final long CALLBACK_MS = 3000, CONDITION_MS = 12000;
+    private String callbackProbe = "";
+    private int readTimeouts;
+    private boolean delayedFirstRead;
+
+    // A timeout must never replay a login, click or other action. Only the
+    // read-only observations below can be sampled again, within one deadline.
+    private String evaluate(String stage, String expression, long waitMs, boolean readOnly) throws Exception {
         CompletableFuture<String> result = new CompletableFuture<>();
-        runOnMainSync(() -> web.evaluateJavascript(expression, result::complete));
-        return result.get(3, TimeUnit.SECONDS);
+        WebView target = web;
+        if (target == null || !target.post(() -> {
+            if (result.isDone()) return;
+            if (web != target || !target.isAttachedToWindow()) {
+                result.completeExceptionally(new AssertionError("detached WebView at " + stage));
+                return;
+            }
+            target.evaluateJavascript(expression, value -> {
+                // Optional deterministic probes run only in the instrumented synthetic viewer.
+                if (readOnly && "local only".equals(stage)) {
+                    if ("lost-read".equals(callbackProbe)) return;
+                    if ("late-read".equals(callbackProbe) && !delayedFirstRead) {
+                        delayedFirstRead = true;
+                        target.postDelayed(() -> result.complete(value), CALLBACK_MS + 350);
+                        return;
+                    }
+                }
+                if (!readOnly && "login submit".equals(stage) && "lost-action".equals(callbackProbe)) return;
+                result.complete(value);
+            });
+        })) throw new AssertionError("WebView unavailable at " + stage);
+        try {
+            return result.get(waitMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            result.cancel(false);
+            if (!readOnly) throw new AssertionError("WebView action timeout at " + stage + " (not retried)");
+            throw timeout;
+        }
     }
+
+    private void js(String stage, String expression) throws Exception {
+        evaluate(stage, expression, CALLBACK_MS, false);
+    }
+
+    private String windowSize(String expression) throws Exception {
+        return observeUntil("window size", expression, SystemClock.uptimeMillis() + CONDITION_MS, false);
+    }
+
     private void check(String label, String condition) throws Exception {
-        long until = SystemClock.uptimeMillis() + 12000;
-        do {
-            if ("true".equals(js("Boolean(" + condition + ")"))) return;
-            SystemClock.sleep(100);
-        } while (SystemClock.uptimeMillis() < until);
-        String state = js("[!!window.testPeer,window.testPeer?.error,window.testPeer?.pc?.connectionState," +
-            "window.testPeer?.opened,document.getElementById('screen')?.currentTime," +
-            "window.testPeer?.keys?.length,document.activeElement?.id]");
-        throw new AssertionError(label + " " + state);
+        checkUntil(label, condition, SystemClock.uptimeMillis() + CONDITION_MS);
+    }
+
+    private void checkUntil(String label, String condition, long until) throws Exception {
+        // Report only fixture state, never the URL, form values or JS errors.
+        observeUntil(label, "(()=>{try{if(Boolean(" + condition + "))return true}catch{}" +
+            "return [location.pathname==='/display/main',!!window.testPeer," +
+            "!!window.testPeer?.signedIn,!!document.querySelector('#authForm:not([hidden])')].map(Number).join('')})()", until, true);
+    }
+
+    private String observeUntil(String label, String expression, long until, boolean condition) throws Exception {
+        int polls = 0, lost = 0;
+        String state = "";
+        while (true) {
+            long remaining = until - SystemClock.uptimeMillis();
+            if (remaining <= 0) break;
+            polls++;
+            try {
+                String value = evaluate(label, expression, Math.min(remaining, CALLBACK_MS), true);
+                if (condition ? "true".equals(value) : value != null && !"null".equals(value)) return value;
+                if (condition && value != null && value.matches("\"[01]{4}\""))
+                    state = " state(display,peer,signedIn,form)=" + value.substring(1,5);
+            } catch (TimeoutException timeout) {
+                lost++;
+                readTimeouts++;
+            }
+            long sleep = Math.min(100, until - SystemClock.uptimeMillis());
+            if (sleep > 0) SystemClock.sleep(sleep);
+        }
+        throw new AssertionError("WebView condition timeout at " + label + " polls=" + polls + " lost=" + lost + state);
     }
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         shareSetup = args != null && "yes".equals(args.getString("checkShareSetup"));
+        shareForm = args != null && "yes".equals(args.getString("checkShareForm"));
         external = args != null && "yes".equals(args.getString("secondaryDisplay"));
         realTime = args != null && "yes".equals(args.getString("fiveMinutes"));
+        reloadDisplay = args != null && "yes".equals(args.getString("reloadDisplay"));
         syntheticVideo = args != null && "yes".equals(args.getString("syntheticVideo"));
         sandboxTransport = args != null && "yes".equals(args.getString("sandboxTransport"));
         if (args != null) {
             preview = args.getString("routePreview");
+            callbackProbe = args.getString("callbackProbe", "");
             String choice = args.getString("targetPlatform", "macos");
             if ("windows".equals(choice) || "linux".equals(choice)) platform = choice;
         }
@@ -100,7 +161,14 @@ public final class MobileTest extends Instrumentation {
             return;
         }
         try {
-            if (preview != null) {
+            if (!callbackProbe.isEmpty() && !callbackProbe.matches("normal|late-read|lost-read|lost-action"))
+                throw new IllegalArgumentException("unknown callback probe");
+            if (realTime && reloadDisplay)
+                throw new IllegalArgumentException("run fiveMinutes and reloadDisplay separately");
+            if (shareForm) {
+                checkShareForm();
+                result.putString("mobile", "PASS - one-use touch, notification denial and projection cancellation, no sharing requested");
+            } else if (preview != null) {
                 routePreview("duplicate".equals(preview), "login".equals(preview));
                 result.putString("mobile", "PASS - device direction, identity, mode and stable rows");
             } else if (sandboxTransport) {
@@ -118,13 +186,18 @@ public final class MobileTest extends Instrumentation {
                 }
             } else if (syntheticVideo) {
                 result.putString("mobile", AndroidVideoFixture.render(getTargetContext()));
-            } else if (realTime) {
+            } else if (realTime || reloadDisplay) {
                 result.putString("mobile", checkRealTime());
             } else if (external) {
                 checkExternalDisplay();
                 result.putString("mobile", "PASS - " + platform + " " + externalMetrics + " F8+4, touch shortcut and same video session");
             } else {
                 exercise();
+                if ("late-read".equals(callbackProbe) && (!delayedFirstRead || readTimeouts < 1))
+                    throw new AssertionError("late-read probe did not run");
+                if ("lost-action".equals(callbackProbe) || "lost-read".equals(callbackProbe))
+                    throw new AssertionError("fault probe unexpectedly succeeded");
+                result.putInt("readTimeouts", readTimeouts);
                 result.putString("mobile", "PASS - " + platform + " devices, login duration, video, F8+4, touch shortcut, resize, focus, background/resume, close and reopen");
             }
             finish(Activity.RESULT_OK, result);
@@ -223,6 +296,41 @@ public final class MobileTest extends Instrumentation {
         }
     }
 
+    // Exercise the actual UI state without granting accessibility or invoking
+    // Android's capture dialog, and without preparing a network node.
+    private void checkShareForm() {
+        ShareActivity share = (ShareActivity)startActivitySync(new Intent(getTargetContext(), ShareActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            runOnMainSync(() -> {
+                android.widget.CheckBox box = share.findViewById(R.id.touchConsent);
+                if (box.isChecked() || box.isSaveEnabled() || share.consumeTouchChoice())
+                    throw new AssertionError("touch must be opt-in");
+                box.setChecked(true);
+                if (!share.consumeTouchChoice() || box.isChecked() || share.consumeTouchChoice())
+                    throw new AssertionError("touch choice was reused");
+                box.setChecked(true);
+                share.notificationResult(false);
+                if (box.isChecked()) throw new AssertionError("touch retained after notification denial");
+                android.widget.EditText field = share.findViewById(R.id.sharePass);
+                for (int code : new int[]{Activity.RESULT_CANCELED, Activity.RESULT_OK}) {
+                    box.setChecked(true);
+                    field.setText("synthetic-only");
+                    // No projection data, even on a nominally successful response.
+                    share.projectionResult(new androidx.activity.result.ActivityResult(code, null));
+                    if (box.isChecked() || field.length()!=0)
+                        throw new AssertionError("share form retained after cancellation");
+                }
+                if (ScreenShareService.hasPending() || ScreenShareService.running ||
+                        ScreenShareService.controlling || !"off".equals(ShareEngine.phase()))
+                    throw new AssertionError("unexpected sharing");
+            });
+        } finally {
+            runOnMainSync(share::finish);
+            waitForIdleSync();
+        }
+    }
+
     private void suspendViewer(Activity activity, long milliseconds) throws Exception {
         ActivityMonitor monitor = addMonitor(ShareActivity.class.getName(), null, false);
         runOnMainSync(() -> activity.startActivity(new Intent(activity, ShareActivity.class)));
@@ -241,12 +349,19 @@ public final class MobileTest extends Instrumentation {
     private String checkRealTime() throws Exception {
         Activity a = openFixture();
         try {
-            js("document.getElementById('loginSeconds').value='300';" +
+            js("login submit", "document.getElementById('loginSeconds').value='300';" +
                "document.getElementById('authToken').value='synthetic-only';" +
                "document.getElementById('authSubmit').click()");
             check("real clock session", "testPeer.opened && testPeer.seconds===300 && testPeer.logins===1 && document.getElementById('screen').currentTime>0");
+            if (reloadDisplay) {
+                check("display route", "location.pathname==='/display/main' && testPeer.signedIn");
+                runOnMainSync(web::reload);
+                check("display reload", "location.pathname==='/display/main' && window.testPeer && !testPeer.signedIn" +
+                    " && testPeer.offers===0 && !document.getElementById('authForm').hidden && document.getElementById('authToken').value===''");
+                return "PASS - display reload, new fixture, empty login form";
+            }
             long start = SystemClock.elapsedRealtime();
-            js("window.resumed=false;window.addEventListener('alpha-resumed',()=>{window.resumed=true})");
+            js("resume listener", "window.resumed=false;window.addEventListener('alpha-resumed',()=>{window.resumed=true})");
             suspendViewer(a,132000);
             check("return before deadline","window.resumed && testPeer.logins===1 && testPeer.signedIn && document.getElementById('connection').hidden");
             check("video after 2 minutes","!document.getElementById('screen').paused && document.getElementById('screen').currentTime>0");
@@ -321,19 +436,19 @@ public final class MobileTest extends Instrumentation {
             ActivityOptions.makeBasic().setLaunchDisplayId(second.getDisplayId()).toBundle());
         if (second != null && activity.getWindow().getDecorView().getDisplay().getDisplayId() != second.getDisplayId())
             throw new AssertionError("incorrect display");
-        String peer = read(getContext().getAssets().open("mobile-peer.js"))
+        String mock = read(getContext().getAssets().open("mobile-peer.js"))
             .replace("platform: 'macos'", "platform: '" + platform + "'")
             .replace("location.search.includes('login')", "true");
-        if ("login".equals(preview)) peer = "Object.defineProperty(navigator,'languages',{value:['ko-KR']});" + peer;
+        String peer = "login".equals(preview)
+            ? "Object.defineProperty(navigator,'languages',{value:['ko-KR']});" + mock : mock;
         String displayLabel = switch (platform) {
             case "windows" -> "Windows PC";
             case "linux" -> "Linux PC";
             default -> "Mac Studio";
         };
-        ViewerClient assets = new ViewerClient(activity.getAssets(), URI.create(ORIGIN), () -> {},
-            DeviceLabels.role(activity), displayLabel, false);
-        String html = assets.withRoute(read(activity.getAssets().open("web/index.html")))
-            .replace("<head>", "<head><script>" + peer + "</script>");
+        CompletableFuture<Void> page = new CompletableFuture<>();
+        AtomicInteger documents = new AtomicInteger();
+        long deadline = SystemClock.uptimeMillis() + CONDITION_MS;
         runOnMainSync(() -> {
             MainActivity launch = (MainActivity)activity;
             // Reserved .test origin with every request intercepted by this fixture.
@@ -346,34 +461,71 @@ public final class MobileTest extends Instrumentation {
             launch.renderHosts(true, java.util.Collections.emptyList());
             if (rows.getChildCount()!=0) throw new AssertionError("stale device");
             launch.renderHosts(true, java.util.Collections.singletonList(device));
-            rows.getChildAt(0).performClick();
-            web = find(activity.getWindow().getDecorView());
-            web.setWebViewClient(new WebViewClient() {
-                @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                    if (request.isForMainFrame() && "mobile.test".equals(request.getUrl().getHost())) {
-                        return new WebResourceResponse("text/html", "UTF-8",
-                            new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
-                    }
-                    WebResourceResponse response = assets.shouldInterceptRequest(view, request);
-                    if (response == null) return new WebResourceResponse("text/plain", "UTF-8", null);
-                    return response;
+            // MainActivity attaches its configured WebView before the first
+            // loadUrl. Intercept that single navigation, including the actual
+            // route label, instead of racing it with another document load.
+            ViewGroup root = (ViewGroup)((View)launch.findViewById(R.id.form).getParent()).getParent();
+            web = null;
+            root.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+                @Override public void onChildViewRemoved(View parent, View child) {}
+                @Override public void onChildViewAdded(View parent, View child) {
+                    if (!(child instanceof WebView target)) return;
+                    WebViewClient assets = target.getWebViewClient();
+                    if (!(assets instanceof ViewerClient)) throw new AssertionError("missing viewer client");
+                    web = target;
+                    target.setWebViewClient(new WebViewClient() {
+                        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                            WebResourceResponse response = assets.shouldInterceptRequest(view, request);
+                            // The viewer replaces / with /display/main. On expiry it reloads
+                            // that document. Keep the mock on HTML approved by ViewerClient.
+                            if (request.isForMainFrame() && request.getUrl().toString().startsWith(ORIGIN)) {
+                                try {
+                                    if (response == null || response.getStatusCode()!=200 ||
+                                            !"text/html".equals(response.getMimeType()))
+                                        throw new IOException("missing viewer HTML");
+                                    String html = read(response.getData())
+                                        .replace("<head>", "<head><script>" + peer + "</script>");
+                                    response.setData(new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
+                                    documents.incrementAndGet();
+                                } catch (Exception problem) {
+                                    page.completeExceptionally(problem);
+                                    return new WebResourceResponse("text/plain","UTF-8",null);
+                                }
+                            }
+                            // Never fall through to network requests for the test host.
+                            return response != null ? response : new WebResourceResponse("text/plain","UTF-8",null);
+                        }
+                        @Override public void onPageFinished(WebView view, String url) {
+                            if (view == target && ORIGIN.equals(url)) page.complete(null);
+                        }
+                    });
                 }
             });
-            web.loadUrl(ORIGIN + "?login");
+            try {
+                if (!rows.getChildAt(0).performClick() || web == null) throw new AssertionError("viewer not attached");
+            } finally {
+                root.setOnHierarchyChangeListener(null);
+            }
         });
-        check("login", "document.querySelector('#authForm:not([hidden])') && document.activeElement.id==='authToken'");
+        try {
+            page.get(Math.max(1, deadline-SystemClock.uptimeMillis()), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            throw new AssertionError("initial page timeout, documents=" + documents.get());
+        }
+        checkUntil("login", "document.querySelector('#authForm:not([hidden])') && document.activeElement.id==='authToken'", deadline);
+        if (documents.get()!=1) throw new AssertionError("unexpected document count " + documents.get());
         return activity;
     }
     private void exercise() throws Exception {
         Activity activity = openFixture();
         sendTestKey(KeyEvent.KEYCODE_F8);
         check("local only", "testPeer.offers===0 && document.getElementById('remoteKeysButton').hidden && !document.querySelector('#remoteKeys[open]')");
-        js("document.getElementById('loginSeconds').value='900';" +
+        js("login submit", "document.getElementById('loginSeconds').value='900';" +
             "document.getElementById('authToken').value='synthetic-only';" +
             "document.getElementById('authSubmit').click()");
         check("webrtc", "window.testPeer?.opened && document.querySelector('#connection').hidden && document.querySelector('#screen').currentTime>0");
         check("selected duration", "testPeer.seconds===900 && testPeer.logins===1");
-        js("document.getElementById('stage').focus()");
+        js("stage focus", "document.getElementById('stage').focus()");
         sendTestKey(KeyEvent.KEYCODE_F8);
         check("prefix", "document.querySelector('#remoteKeys[open]')");
         sendTestKey(KeyEvent.KEYCODE_4);
@@ -383,24 +535,24 @@ public final class MobileTest extends Instrumentation {
             default -> "5,8,MetaLeft|5,9,ShiftLeft|5,9,Digit4|6,9,Digit4|6,8,ShiftLeft|6,0,MetaLeft";
         };
         check("capture", "testPeer.keys.join('|')==='" + selection + "'");
-        js("document.getElementById('remoteKeysButton').click();document.querySelector('[data-alias=\"5\"]').click()");
+        js("shortcut click", "document.getElementById('remoteKeysButton').click();document.querySelector('[data-alias=\"5\"]').click()");
         String button = "macos".equals(platform)
             ? "5,8,MetaLeft|5,9,ShiftLeft|5,9,Digit5|6,9,Digit5|6,8,ShiftLeft|6,0,MetaLeft"
             : "5,4,AltLeft|5,4,PrintScreen|6,4,PrintScreen|6,0,AltLeft";
         String sequence = "testPeer.keys.join('|')==='" + selection + "|" + button + "'";
         check("button", sequence);
-        int before = Integer.parseInt(js("innerWidth"));
+        int before = Integer.parseInt(windowSize("innerWidth"));
         if (second != null) {
             check("external window", "innerWidth>=1500 && devicePixelRatio===1");
-            String initial = js("innerWidth+'x'+innerHeight");
+            String initial = windowSize("innerWidth+'x'+innerHeight");
             Bundle notice = new Bundle();
             notice.putString("fixture","ready-to-resize");
             sendStatus(7,notice);
             check("external resize", "innerWidth>=1100 && innerWidth<=1400 && testPeer.offers===1");
-            externalMetrics = "second monitor " + initial + " to " + js("innerWidth+'x'+innerHeight");
-            js("document.getElementById('displayButton').click()");
+            externalMetrics = "second monitor " + initial + " to " + windowSize("innerWidth+'x'+innerHeight");
+            js("open display", "document.getElementById('displayButton').click()");
             check("window dimensions", "document.querySelector('.alphaViewHeading .rowMeta').textContent.includes(innerWidth+' × '+innerHeight)");
-            js("document.querySelector('[data-view=fill]').click();document.querySelector('.alphaViewDone').click()");
+            js("apply fill", "document.querySelector('[data-view=fill]').click();document.querySelector('.alphaViewDone').click()");
             check("video", "testPeer.offers===1 && document.querySelector('#screen').currentTime>1 && !document.querySelector('#screen').paused");
             runOnMainSync(activity::finish);
             waitForIdleSync();
@@ -418,17 +570,17 @@ public final class MobileTest extends Instrumentation {
             web.setLayoutParams(size);
         });
         check("restore", "innerWidth === " + before);
-        js("document.getElementById('stage').focus()");
+        js("stage focus", "document.getElementById('stage').focus()");
         sendTestKey(KeyEvent.KEYCODE_F8);
         check("reopen", "document.querySelector('#remoteKeys[open]')");
         runOnMainSync(() -> activity.onWindowFocusChanged(false));
         check("blur", "!document.querySelector('#remoteKeys[open]') && " + sequence);
         check("continuity", "testPeer.offers===1 && document.getElementById('screen').currentTime>1");
-        js("document.getElementById('displayButton').click()");
+        js("open display", "document.getElementById('displayButton').click()");
         check("local view first", "document.querySelector('.alphaLocalZoom') && !document.querySelector('.alphaHostModes').open");
-        js("document.querySelector('[data-view=fill]').click();document.querySelector('.alphaViewDone').click()");
+        js("apply fill", "document.querySelector('[data-view=fill]').click();document.querySelector('.alphaViewDone').click()");
         check("view only", "testPeer.offers===1 && !document.querySelector('#panel').open");
-        js("window.resumed=false;window.addEventListener('alpha-resumed',()=>{window.resumed=true})");
+        js("resume listener", "window.resumed=false;window.addEventListener('alpha-resumed',()=>{window.resumed=true})");
         suspendViewer(activity,1200);
         check("resume", "window.resumed && testPeer.logins===1 && testPeer.signedIn && document.querySelector('#connection').hidden");
         check("video after resume", "document.querySelector('#screen').currentTime>0 && !document.querySelector('#screen').paused");
