@@ -1,0 +1,743 @@
+import AppKit
+import Foundation
+import XCTest
+@testable import CokacRemote
+
+final class BinaryInputTests: XCTestCase {
+    func testDecodeMouseMove() {
+        // type=0x01, mods=0x05 (Shift|Alt), x=0x8000 (32768), y=0xFFFF (65535), seq=0x01020304
+        let bytes: [UInt8] = [
+            0x01,
+            0x05,
+            0x00, 0x80,
+            0xFF, 0xFF,
+            0x04, 0x03, 0x02, 0x01,
+        ]
+        let frame = BinaryInputFrame.decode(Data(bytes))
+        XCTAssertEqual(frame, .mouseMove(modifiers: 0x05, x: 32768, y: 65535, seq: 0x01020304))
+    }
+
+    func testDecodeMouseDownAndUp() {
+        // mousedown: type=0x02, mods=0x08 (Meta), button=2 (right), x=0x0000, y=0x4000, seq=42
+        let downBytes: [UInt8] = [
+            0x02,
+            0x08,
+            0x02,
+            0x00, 0x00,
+            0x00, 0x40,
+            0x2A, 0x00, 0x00, 0x00,
+        ]
+        XCTAssertEqual(
+            BinaryInputFrame.decode(Data(downBytes)),
+            .mouseButton(down: true, modifiers: 0x08, button: 2, x: 0, y: 16384, seq: 42)
+        )
+
+        // mouseup: type=0x03, mods=0x00, button=0 (left), x=0x1234, y=0x5678, seq=43
+        let upBytes: [UInt8] = [
+            0x03,
+            0x00,
+            0x00,
+            0x34, 0x12,
+            0x78, 0x56,
+            0x2B, 0x00, 0x00, 0x00,
+        ]
+        XCTAssertEqual(
+            BinaryInputFrame.decode(Data(upBytes)),
+            .mouseButton(down: false, modifiers: 0x00, button: 0, x: 0x1234, y: 0x5678, seq: 43)
+        )
+    }
+
+    private static func makeMoveFrame(mods: UInt8 = 0, x: UInt16, y: UInt16, seq: UInt32) -> Data {
+        var data = Data([0x01, mods])
+        var xLE = x.littleEndian
+        var yLE = y.littleEndian
+        var seqLE = seq.littleEndian
+        withUnsafeBytes(of: &xLE) { data.append(contentsOf: $0) }
+        withUnsafeBytes(of: &yLE) { data.append(contentsOf: $0) }
+        withUnsafeBytes(of: &seqLE) { data.append(contentsOf: $0) }
+        return data
+    }
+
+    private static func makeButtonFrame(down: Bool, mods: UInt8 = 0, button: UInt8 = 0, x: UInt16, y: UInt16, seq: UInt32) -> Data {
+        var data = Data([down ? 0x02 : 0x03, mods, button])
+        var xLE = x.littleEndian
+        var yLE = y.littleEndian
+        var seqLE = seq.littleEndian
+        withUnsafeBytes(of: &xLE) { data.append(contentsOf: $0) }
+        withUnsafeBytes(of: &yLE) { data.append(contentsOf: $0) }
+        withUnsafeBytes(of: &seqLE) { data.append(contentsOf: $0) }
+        return data
+    }
+
+    private static func makeWheelFrame(mods: UInt8 = 0, isPixel: Bool = true, hasCoords: Bool = true, x: UInt16 = 0, y: UInt16 = 0, dx: Float, dy: Float) -> Data {
+        let flags: UInt8 = (isPixel ? 1 : 0) | (hasCoords ? 2 : 0)
+        var data = Data([0x04, mods, flags])
+        var xLE = x.littleEndian
+        var yLE = y.littleEndian
+        var dxLE = dx.bitPattern.littleEndian
+        var dyLE = dy.bitPattern.littleEndian
+        withUnsafeBytes(of: &xLE) { data.append(contentsOf: $0) }
+        withUnsafeBytes(of: &yLE) { data.append(contentsOf: $0) }
+        withUnsafeBytes(of: &dxLE) { data.append(contentsOf: $0) }
+        withUnsafeBytes(of: &dyLE) { data.append(contentsOf: $0) }
+        return data
+    }
+
+    func testDecodeWheelFractionalAndFlags() {
+        let pixelFrame = Self.makeWheelFrame(
+            mods: 0x02,
+            isPixel: true,
+            hasCoords: true,
+            x: 0x8000,
+            y: 0x4000,
+            dx: -12.5,
+            dy: 3.25
+        )
+
+        XCTAssertEqual(pixelFrame.count, 15)
+        XCTAssertEqual(
+            BinaryInputFrame.decode(pixelFrame),
+            .wheel(modifiers: 0x02, isPixel: true, hasCoords: true, x: 0x8000, y: 0x4000, dx: -12.5, dy: 3.25)
+        )
+
+        // flags=0 -> line units, no coords
+        var lineFrame = pixelFrame
+        lineFrame[2] = 0x00
+        XCTAssertEqual(
+            BinaryInputFrame.decode(lineFrame),
+            .wheel(modifiers: 0x02, isPixel: false, hasCoords: false, x: 0x8000, y: 0x4000, dx: -12.5, dy: 3.25)
+        )
+    }
+
+    func testDecodeWheelRejectsNonFiniteFloats() {
+        let nanFrame = Self.makeWheelFrame(dx: .nan, dy: 0)
+        XCTAssertNil(BinaryInputFrame.decode(nanFrame))
+
+        let infFrame = Self.makeWheelFrame(dx: 0, dy: .infinity)
+        XCTAssertNil(BinaryInputFrame.decode(infFrame))
+    }
+
+    func testDecodeKeyDownAndUp() {
+        let downCode = Array("KeyA".utf8)
+        let downBytes: [UInt8] = [0x05, 0x09, 0x01, UInt8(downCode.count)] + downCode
+        XCTAssertEqual(
+            BinaryInputFrame.decode(Data(downBytes)),
+            .key(down: true, modifiers: 0x09, isRepeat: true, code: "KeyA")
+        )
+
+        let upCode = Array("ShiftLeft".utf8)
+        let upBytes: [UInt8] = [0x06, 0x00, 0x00, UInt8(upCode.count)] + upCode
+        XCTAssertEqual(
+            BinaryInputFrame.decode(Data(upBytes)),
+            .key(down: false, modifiers: 0x00, isRepeat: false, code: "ShiftLeft")
+        )
+    }
+
+    func testDecodeRejectsInvalidAndJSONPayloads() {
+        // Empty
+        XCTAssertNil(BinaryInputFrame.decode(Data()))
+        // JSON payload starts with '{' (0x7B)
+        XCTAssertNil(BinaryInputFrame.decode(Data("{\"type\":\"pointer\"}".utf8)))
+        // Plain control strings
+        XCTAssertNil(BinaryInputFrame.decode(Data("request-keyframe".utf8)))
+        XCTAssertNil(BinaryInputFrame.decode(Data("video-ready".utf8)))
+        // Unknown tags
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0])))
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x07, 0, 0, 0, 0, 0, 0, 0, 0, 0])))
+        // Truncated / oversized fixed frames
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x01, 0, 0, 0, 0, 0, 0, 0, 0])))
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])))
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0])))
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x04, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])))
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x04, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])))
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x04, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])))
+        // Invalid key codeLen (0, truncated, trailing garbage, invalid UTF-8)
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x05, 0, 0, 0])))
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x05, 0, 0, 4, 0x4B, 0x65])))
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x05, 0, 0, 2, 0x4B, 0x65, 0x79])))
+        XCTAssertNil(BinaryInputFrame.decode(Data([0x05, 0, 0, 2, 0xFF, 0xFE])))
+    }
+
+    @MainActor
+    func testStaleMoveRejectedWhileButtonHeld() {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
+            posted.append($0)
+        }
+
+        // mousedown seq=11 arrives on ordered channel
+        session.handle(Self.makeButtonFrame(down: true, button: 0, x: 0x8000, y: 0x8000, seq: 11))
+        XCTAssertEqual(posted.count, 1)
+        XCTAssertEqual(posted[0].type, .leftMouseDown)
+
+        // Stale unordered hover mousemove seq=10 arrives while left button is held: must be rejected!
+        session.handle(Self.makeMoveFrame(x: 0x1000, y: 0x1000, seq: 10))
+        XCTAssertEqual(posted.count, 1)
+
+        // Duplicate seq=11 while button held: also rejected
+        session.handle(Self.makeMoveFrame(x: 0x2000, y: 0x2000, seq: 11))
+        XCTAssertEqual(posted.count, 1)
+
+        // Fresh drag mousemove seq=12 arrives: accepted as leftMouseDragged
+        session.handle(Self.makeMoveFrame(x: 0xC000, y: 0xC000, seq: 12))
+        XCTAssertEqual(posted.count, 2)
+        XCTAssertEqual(posted[1].type, .leftMouseDragged)
+        XCTAssertEqual(posted[1].location.x, Double(0xC000) / 65535.0 * 1000.0, accuracy: 0.5)
+        XCTAssertEqual(posted[1].location.y, Double(0xC000) / 65535.0 * 1000.0, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testPointerSeqWraparound() {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
+            posted.append($0)
+        }
+
+        // First seq at 0xFFFF_FFFF is always accepted
+        session.handle(Self.makeMoveFrame(x: 0x1000, y: 0x1000, seq: 0xFFFF_FFFF))
+        XCTAssertEqual(posted.count, 1)
+
+        // Wraparound 0xFFFF_FFFF -> 1 must be accepted
+        session.handle(Self.makeMoveFrame(x: 0x2000, y: 0x2000, seq: 1))
+        XCTAssertEqual(posted.count, 2)
+
+        // Delayed pre-wraparound frame 0xFFFF_FFFF must be rejected
+        session.handle(Self.makeMoveFrame(x: 0x3000, y: 0x3000, seq: 0xFFFF_FFFF))
+        XCTAssertEqual(posted.count, 2)
+
+        // Older button seq=0xFFFF_FFFE executes but must NOT regress lastPointerSeq below 1
+        session.handle(Self.makeButtonFrame(down: true, button: 0, x: 0x2000, y: 0x2000, seq: 0xFFFF_FFFE))
+        XCTAssertEqual(posted.count, 3)
+        XCTAssertEqual(posted[2].type, .leftMouseDown)
+
+        // Reject repeated seq=1 at lastPointerSeq=1
+        session.handle(Self.makeMoveFrame(x: 0x4000, y: 0x4000, seq: 1))
+        XCTAssertEqual(posted.count, 3)
+
+        // seq=2 is newer, accepted as drag
+        session.handle(Self.makeMoveFrame(x: 0x5000, y: 0x5000, seq: 2))
+        XCTAssertEqual(posted.count, 4)
+        XCTAssertEqual(posted[3].type, .leftMouseDragged)
+
+        // Also verify button-initiated wraparound (button seq=0xFFFF_FFFF -> move seq=1)
+        var posted2: [CGEvent] = []
+        let session2 = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
+            posted2.append($0)
+        }
+        session2.handle(Self.makeButtonFrame(down: true, button: 0, x: 0x1000, y: 0x1000, seq: 0xFFFF_FFFF))
+        session2.handle(Self.makeMoveFrame(x: 0x2000, y: 0x2000, seq: 1))
+        XCTAssertEqual(posted2.count, 2)
+        XCTAssertEqual(posted2[1].type, .leftMouseDragged)
+    }
+
+    @MainActor
+    func testBinaryWheelAppliesCoordinates() {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 100, y: 200, width: 1001, height: 501)) {
+            posted.append($0)
+        }
+
+        // Wheel with hasCoords=true must apply (x, y) to scroll event location
+        session.handle(Self.makeWheelFrame(
+            mods: 0x01,
+            isPixel: true,
+            hasCoords: true,
+            x: 0x8000,
+            y: 0x4000,
+            dx: -12.5,
+            dy: 3.25
+        ))
+        XCTAssertEqual(posted.count, 1)
+        XCTAssertEqual(posted[0].type, .scrollWheel)
+        let expectedX = 100.0 + Double(0x8000) / 65535.0 * 1000.0
+        let expectedY = 200.0 + Double(0x4000) / 65535.0 * 500.0
+        XCTAssertEqual(posted[0].location.x, expectedX, accuracy: 0.5)
+        XCTAssertEqual(posted[0].location.y, expectedY, accuracy: 0.5)
+
+        // Wheel with hasCoords=false falls back to lastPointerLocation
+        session.handle(Self.makeWheelFrame(
+            mods: 0x00,
+            isPixel: false,
+            hasCoords: false,
+            x: 0,
+            y: 0,
+            dx: 0,
+            dy: 5
+        ))
+        XCTAssertEqual(posted.count, 2)
+        XCTAssertEqual(posted[1].type, .scrollWheel)
+        XCTAssertEqual(posted[1].location.x, expectedX, accuracy: 0.5)
+        XCTAssertEqual(posted[1].location.y, expectedY, accuracy: 0.5)
+    }
+
+    private static func makeKeyFrame(down: Bool, mods: UInt8 = 0, isRepeat: Bool = false, code: String) -> Data {
+        let codeBytes = Array(code.utf8)
+        return Data([down ? 0x05 : 0x06, mods, isRepeat ? 0x01 : 0x00, UInt8(codeBytes.count)] + codeBytes)
+    }
+
+    @MainActor
+    func testArrowKeyPreservesNativeClassificationFlagsOnBinaryAndJSONPaths() throws {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
+            posted.append($0)
+        }
+
+        let arrows: [(code: String, keyCode: Int64)] = [
+            ("ArrowLeft", 0x7B),
+            ("ArrowRight", 0x7C),
+            ("ArrowDown", 0x7D),
+            ("ArrowUp", 0x7E),
+        ]
+        let ctrlArrowFlags: CGEventFlags = [.maskControl, .maskNumericPad, .maskSecondaryFn]
+
+        for arrow in arrows {
+            posted.removeAll()
+            session.handle(Self.makeKeyFrame(down: true, mods: 0x02, code: arrow.code))
+            session.handle(Self.makeKeyFrame(down: false, mods: 0x02, code: arrow.code))
+            XCTAssertEqual(posted.count, 2)
+            XCTAssertEqual(posted[0].type, .keyDown)
+            XCTAssertEqual(posted[1].type, .keyUp)
+            XCTAssertEqual(posted[0].getIntegerValueField(.keyboardEventKeycode), arrow.keyCode)
+            XCTAssertEqual(posted[1].getIntegerValueField(.keyboardEventKeycode), arrow.keyCode)
+            XCTAssertEqual(posted[0].flags, ctrlArrowFlags)
+            XCTAssertEqual(posted[1].flags, ctrlArrowFlags)
+
+            posted.removeAll()
+            let downJSON = try JSONSerialization.data(withJSONObject: [
+                "type": "key", "action": "down", "code": arrow.code, "modifiers": 2,
+            ])
+            let upJSON = try JSONSerialization.data(withJSONObject: [
+                "type": "key", "action": "up", "code": arrow.code, "modifiers": 2,
+            ])
+            session.handle(downJSON)
+            session.handle(upJSON)
+            XCTAssertEqual(posted.count, 2)
+            XCTAssertEqual(posted[0].type, .keyDown)
+            XCTAssertEqual(posted[1].type, .keyUp)
+            XCTAssertEqual(posted[0].getIntegerValueField(.keyboardEventKeycode), arrow.keyCode)
+            XCTAssertEqual(posted[1].getIntegerValueField(.keyboardEventKeycode), arrow.keyCode)
+            XCTAssertEqual(posted[0].flags, ctrlArrowFlags)
+            XCTAssertEqual(posted[1].flags, ctrlArrowFlags)
+        }
+
+        // Plain arrow and Ctrl+Shift+Arrow
+        posted.removeAll()
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x00, code: "ArrowLeft"))
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x03, code: "ArrowRight"))
+        XCTAssertEqual(posted.count, 2)
+        XCTAssertEqual(posted[0].flags, [.maskNumericPad, .maskSecondaryFn])
+        XCTAssertEqual(posted[1].flags, [.maskShift, .maskControl, .maskNumericPad, .maskSecondaryFn])
+    }
+
+    @MainActor
+    func testKeyClassificationOrdinaryModifiersAndUntrustedBits() throws {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
+            posted.append($0)
+        }
+
+        // Ordinary key: no classification bits leaked
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x00, code: "KeyA"))
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x02, code: "KeyA"))
+        // Function, numpad, and help keys preserve their native classification flags
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x00, code: "F11"))
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x00, code: "Numpad0"))
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x00, code: "Insert"))
+        // Untrusted high modifier bits on binary and JSON must be ignored
+        session.handle(Self.makeKeyFrame(down: true, mods: 0xE0, code: "KeyA"))
+        let highBitsJSON = try JSONSerialization.data(withJSONObject: [
+            "type": "key", "action": "down", "code": "KeyA", "modifiers": 0x800000,
+        ])
+        session.handle(highBitsJSON)
+
+        XCTAssertEqual(posted.count, 7)
+        XCTAssertEqual(posted[0].flags, [])
+        XCTAssertEqual(posted[1].flags, [.maskControl])
+        XCTAssertEqual(posted[2].flags, [.maskSecondaryFn])
+        XCTAssertEqual(posted[3].flags, [.maskNumericPad])
+        XCTAssertEqual(posted[4].flags, [.maskHelp, .maskSecondaryFn])
+        XCTAssertEqual(posted[5].flags, [])
+        XCTAssertEqual(posted[6].flags, [])
+
+        // Modifier press/release (.flagsChanged) for ControlLeft and Fn
+        posted.removeAll()
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x02, code: "ControlLeft"))
+        session.handle(Self.makeKeyFrame(down: false, mods: 0x00, code: "ControlLeft"))
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x00, code: "Fn"))
+        session.handle(Self.makeKeyFrame(down: false, mods: 0x00, code: "Fn"))
+        XCTAssertEqual(posted.count, 4)
+        XCTAssertEqual(posted[0].type, .flagsChanged)
+        XCTAssertEqual(posted[0].flags, [.maskControl])
+        XCTAssertEqual(posted[1].type, .flagsChanged)
+        XCTAssertEqual(posted[1].flags, [])
+        XCTAssertEqual(posted[2].type, .flagsChanged)
+        XCTAssertEqual(posted[2].flags, [.maskSecondaryFn])
+        XCTAssertEqual(posted[3].type, .flagsChanged)
+        XCTAssertEqual(posted[3].flags, [])
+    }
+
+    @MainActor
+    func testBinaryFramesPostTheirEvents() {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 10, y: 20, width: 1001, height: 501)) {
+            posted.append($0)
+        }
+
+        session.handle(Self.makeMoveFrame(mods: 0x05, x: 0x8000, y: 0x4000, seq: 101))
+        XCTAssertEqual(posted.map(\.type), [.mouseMoved])
+        XCTAssertEqual(posted[0].location.x, 10.0 + Double(0x8000) / 65535.0 * 1000.0, accuracy: 0.5)
+        XCTAssertEqual(posted[0].location.y, 20.0 + Double(0x4000) / 65535.0 * 500.0, accuracy: 0.5)
+        XCTAssertEqual(posted[0].flags, [.maskShift, .maskAlternate])
+
+        // Each button drags as itself.
+        var seq: UInt32 = 102
+        for (button, types) in [
+            (UInt8(0), [CGEventType.leftMouseDown, .leftMouseDragged, .leftMouseUp]),
+            (UInt8(2), [.rightMouseDown, .rightMouseDragged, .rightMouseUp]),
+            (UInt8(1), [.otherMouseDown, .otherMouseDragged, .otherMouseUp]),
+        ] {
+            posted.removeAll()
+            session.handle(Self.makeButtonFrame(down: true, button: button, x: 0x4000, y: 0xC000, seq: seq))
+            session.handle(Self.makeMoveFrame(x: 0x6000, y: 0xC000, seq: seq + 1))
+            session.handle(Self.makeButtonFrame(down: false, button: button, x: 0x6000, y: 0xC000, seq: seq + 2))
+            XCTAssertEqual(posted.map(\.type), types)
+            seq += 3
+        }
+
+        // Two quick clicks in one place are a double click.
+        posted.removeAll()
+        for down in [true, false, true, false] {
+            session.handle(Self.makeButtonFrame(down: down, button: 0, x: 0x5000, y: 0x5000, seq: seq))
+            seq += 1
+        }
+        XCTAssertEqual(posted.map { $0.getIntegerValueField(.mouseEventClickState) }, [1, 1, 2, 2])
+
+        posted.removeAll()
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x09, isRepeat: true, code: "KeyA"))
+        session.handle(Self.makeKeyFrame(down: false, mods: 0x00, isRepeat: false, code: "Enter"))
+        XCTAssertEqual(posted.map(\.type), [.keyDown, .keyUp])
+        XCTAssertEqual(posted.map { $0.getIntegerValueField(.keyboardEventKeycode) }, [0x00, 0x24])
+        XCTAssertEqual(posted[0].getIntegerValueField(.keyboardEventAutorepeat), 1)
+        XCTAssertEqual(posted[0].flags, [.maskShift, .maskCommand])
+
+        // Unknown and cut-off frames do nothing.
+        posted.removeAll()
+        for frame in [Data(), Data([0x07, 0, 0, 0, 0]), Data([0x01, 0, 0])] { session.handle(frame) }
+        XCTAssertTrue(posted.isEmpty)
+    }
+
+    @MainActor
+    func testCapsLockSwitchesInputSourceOncePerPress() {
+        var switches = 0
+        func post(switching: Bool) -> [CGEvent] {
+            var posted: [CGEvent] = []
+            switches = 0
+            let session = PlatformInputSession(bounds: .zero, switchInputSource: { done in
+                switches += 1
+                if switching { done() }
+                return switching
+            }) { posted.append($0) }
+            for _ in 0..<2 {
+                for key in ["down", "up"] {
+                    session.handle(Data("{\"type\":\"key\",\"action\":\"\(key)\",\"code\":\"CapsLock\",\"modifiers\":16}".utf8))
+                }
+            }
+            return posted
+        }
+
+        // Switched: once per press, and no key is posted.
+        XCTAssertTrue(post(switching: true).isEmpty)
+        XCTAssertEqual(switches, 2)
+        // Not a switching key on this Mac: posted as Caps Lock, as before.
+        let plain = post(switching: false)
+        XCTAssertEqual(plain.count, 4)
+        XCTAssertTrue(plain.allSatisfy { $0.type == .flagsChanged && $0.getIntegerValueField(.keyboardEventKeycode) == 57 })
+    }
+
+    @MainActor
+    func testInputWaitsForTheInputSourceInOrder() {
+        var posted: [CGEvent] = []
+        var finish: [@MainActor () -> Void] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                           switchInputSource: { finish.append($0); return true }) { posted.append($0) }
+        func press(_ code: String) {
+            session.handle(Self.makeKeyFrame(down: true, mods: 0, code: code))
+            session.handle(Self.makeKeyFrame(down: false, mods: 0, code: code))
+        }
+        let move = Data([0x01, 0, 0, 0x40, 0, 0x40, 0, 0, 0, 0])
+        press("CapsLock")
+        XCTAssertEqual(finish.count, 1)
+        press("KeyA")
+        XCTAssertTrue(posted.isEmpty)
+        // Behind the waiting key now: the pointer must not overtake it.
+        session.handle(move)
+        XCTAssertTrue(posted.isEmpty)
+        press("CapsLock")
+        press("KeyB")
+        finish[0]()
+        XCTAssertEqual(posted.map(\.type), [.keyDown, .keyUp, .mouseMoved])
+        XCTAssertEqual(finish.count, 2, "the second press switches after what came before it")
+        finish[1]()
+        XCTAssertEqual(posted.count, 5)
+        XCTAssertEqual(posted.last?.getIntegerValueField(.keyboardEventKeycode), 0x0B)
+
+        // Nothing waits: the pointer moves on. What waits is dropped when all is released.
+        posted.removeAll()
+        press("CapsLock") // its release waits
+        session.releaseHeld()
+        session.handle(move)
+        XCTAssertEqual(posted.map(\.type), [.mouseMoved])
+        press("KeyA")
+        session.releaseHeld()
+        finish[2]()
+        XCTAssertEqual(posted.count, 1)
+        press("KeyA")
+        XCTAssertEqual(posted.count, 3)
+    }
+
+    @MainActor
+    func testHeldMediaKeysAreReleased() throws {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: .zero) { posted.append($0) }
+        session.handle(Self.makeKeyFrame(down: true, mods: 0, code: "MediaTrackNext"))
+        session.handle(Self.makeKeyFrame(down: true, mods: 0, code: "AudioVolumeUp"))
+        session.handle(Self.makeKeyFrame(down: false, mods: 0, code: "AudioVolumeUp"))
+        posted.removeAll()
+        session.releaseHeld()
+        XCTAssertEqual(posted.count, 1, "only the key still held")
+        let event = try XCTUnwrap(posted.first.flatMap { NSEvent(cgEvent: $0) })
+        XCTAssertEqual(event.data1 >> 16, 17)
+        XCTAssertEqual((event.data1 >> 8) & 0xFF, 0x0B)
+        session.releaseHeld()
+        XCTAssertEqual(posted.count, 1)
+    }
+
+    @MainActor
+    func testNoKeyIsLost() throws {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: .zero) { posted.append($0) }
+        func press(_ code: String) {
+            posted.removeAll()
+            session.handle(Self.makeKeyFrame(down: true, mods: 0, code: code))
+            session.handle(Self.makeKeyFrame(down: false, mods: 0, code: code))
+        }
+        for key in 0...255 {
+            press("MacKey\(key)")
+            XCTAssertEqual(posted.map { $0.getIntegerValueField(.keyboardEventKeycode) }, [Int64(key), Int64(key)])
+        }
+        let named = [("AudioVolumeUp", 0), ("AudioVolumeDown", 1), ("AudioVolumeMute", 7),
+                     ("MediaPlayPause", 16), ("MediaTrackNext", 17), ("MediaTrackPrevious", 18)]
+        for (code, key) in named + (0...31).map({ ("MacMediaKey\($0)", $0) }) {
+            press(code)
+            let events = try posted.map { try XCTUnwrap(NSEvent(cgEvent: $0)) }
+            XCTAssertEqual(events.map(\.type), [.systemDefined, .systemDefined], code)
+            XCTAssertEqual(events.map { ($0.data1 >> 8) & 0xFFFFFF }, [(key << 8) | 0x0A, (key << 8) | 0x0B], code)
+        }
+        for code in ["MacKey", "MacKey256", "MacKey-1", "MacMediaKey999", "Unknown"] {
+            press(code)
+            XCTAssertTrue(posted.isEmpty, code)
+        }
+    }
+
+    @MainActor
+    func testSideMouseButtonsBinaryJsonDragAndRelease() {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
+            posted.append($0)
+        }
+
+        // Binary down, drag, up for buttons 3 (Back) and 4 (Forward)
+        for button: UInt8 in [3, 4] {
+            posted.removeAll()
+            session.handle(Self.makeButtonFrame(down: true, button: button, x: 0x8000, y: 0x8000, seq: 0))
+            session.handle(Self.makeMoveFrame(x: 0x9000, y: 0x9000, seq: 0))
+            session.handle(Self.makeButtonFrame(down: false, button: button, x: 0x9000, y: 0x9000, seq: 0))
+            XCTAssertEqual(posted.count, 3)
+            XCTAssertEqual(posted[0].type, .otherMouseDown)
+            XCTAssertEqual(posted[0].getIntegerValueField(.mouseEventButtonNumber), Int64(button))
+            XCTAssertEqual(posted[1].type, .otherMouseDragged)
+            XCTAssertEqual(posted[1].getIntegerValueField(.mouseEventButtonNumber), Int64(button))
+            XCTAssertEqual(posted[2].type, .otherMouseUp)
+            XCTAssertEqual(posted[2].getIntegerValueField(.mouseEventButtonNumber), Int64(button))
+        }
+
+        // JSON down, drag, up for buttons 3 and 4
+        for (button, mask) in [(3, 8), (4, 16)] {
+            posted.removeAll()
+            let downJSON = Data("{\"type\":\"pointer\",\"action\":\"down\",\"x\":0.5,\"y\":0.5,\"button\":\(button),\"buttons\":\(mask)}".utf8)
+            let moveJSON = Data("{\"type\":\"pointer\",\"action\":\"move\",\"x\":0.6,\"y\":0.6,\"buttons\":\(mask)}".utf8)
+            let upJSON = Data("{\"type\":\"pointer\",\"action\":\"up\",\"x\":0.6,\"y\":0.6,\"button\":\(button),\"buttons\":0}".utf8)
+            session.handle(downJSON)
+            session.handle(moveJSON)
+            session.handle(upJSON)
+            XCTAssertEqual(posted.count, 3)
+            XCTAssertEqual(posted[0].type, .otherMouseDown)
+            XCTAssertEqual(posted[0].getIntegerValueField(.mouseEventButtonNumber), Int64(button))
+            XCTAssertEqual(posted[1].type, .otherMouseDragged)
+            XCTAssertEqual(posted[1].getIntegerValueField(.mouseEventButtonNumber), Int64(button))
+            XCTAssertEqual(posted[2].type, .otherMouseUp)
+            XCTAssertEqual(posted[2].getIntegerValueField(.mouseEventButtonNumber), Int64(button))
+        }
+
+        // Invalid button 5 rejected on both binary and JSON
+        posted.removeAll()
+        session.handle(Self.makeButtonFrame(down: true, button: 5, x: 0x8000, y: 0x8000, seq: 0))
+        session.handle(Data("{\"type\":\"pointer\",\"action\":\"down\",\"x\":0.5,\"y\":0.5,\"button\":5}".utf8))
+        XCTAssertTrue(posted.isEmpty)
+
+        // releaseHeld() releases held side buttons 3 and 4 with distinct button numbers
+        session.handle(Self.makeButtonFrame(down: true, button: 3, x: 0x8000, y: 0x8000, seq: 0))
+        session.handle(Self.makeButtonFrame(down: true, button: 4, x: 0x8000, y: 0x8000, seq: 0))
+        posted.removeAll()
+        session.releaseHeld()
+        XCTAssertEqual(posted.count, 2)
+        XCTAssertEqual(posted[0].type, .otherMouseUp)
+        XCTAssertEqual(posted[0].getIntegerValueField(.mouseEventButtonNumber), 3)
+        XCTAssertEqual(posted[1].type, .otherMouseUp)
+        XCTAssertEqual(posted[1].getIntegerValueField(.mouseEventButtonNumber), 4)
+    }
+
+    @MainActor
+    func testResolvePointerMoveEdgeSnappingAndDeltas() {
+        let bounds = CGRect(x: 100, y: 50, width: 1440, height: 900)
+
+        let interior = PlatformInputSession.resolvePointerMove(
+            point: CGPoint(x: 520, y: 310),
+            normalizedX: (520 - bounds.minX) / (bounds.width - 1),
+            normalizedY: (310 - bounds.minY) / (bounds.height - 1),
+            previous: CGPoint(x: 500, y: 300),
+            bounds: bounds
+        )
+        XCTAssertEqual(interior.point, CGPoint(x: 520, y: 310))
+        XCTAssertEqual(interior.deltaX, 20)
+        XCTAssertEqual(interior.deltaY, 10)
+
+        let bottom = PlatformInputSession.resolvePointerMove(
+            point: CGPoint(x: 520, y: bounds.maxY - 1),
+            normalizedX: 0.5,
+            normalizedY: 1.0,
+            previous: CGPoint(x: 520, y: bounds.maxY - 1),
+            bounds: bounds
+        )
+        XCTAssertEqual(bottom.point, CGPoint(x: 520, y: bounds.maxY - 1))
+        XCTAssertEqual(bottom.deltaX, 0)
+        XCTAssertEqual(bottom.deltaY, 4)
+
+        let left = PlatformInputSession.resolvePointerMove(
+            point: CGPoint(x: bounds.minX, y: 400),
+            normalizedX: 0.0,
+            normalizedY: 0.5,
+            previous: CGPoint(x: bounds.minX, y: 400),
+            bounds: bounds
+        )
+        XCTAssertEqual(left.point, CGPoint(x: bounds.minX, y: 400))
+        XCTAssertEqual(left.deltaX, -4)
+        XCTAssertEqual(left.deltaY, 0)
+
+        let right = PlatformInputSession.resolvePointerMove(
+            point: CGPoint(x: bounds.maxX - 1, y: 400),
+            normalizedX: 1.0,
+            normalizedY: 0.5,
+            previous: CGPoint(x: bounds.maxX - 1, y: 400),
+            bounds: bounds
+        )
+        XCTAssertEqual(right.point, CGPoint(x: bounds.maxX - 1, y: 400))
+        XCTAssertEqual(right.deltaX, 4)
+        XCTAssertEqual(right.deltaY, 0)
+
+        let inwardFromLeft = PlatformInputSession.resolvePointerMove(
+            point: CGPoint(x: bounds.minX + 1.4, y: 400),
+            normalizedX: 1.4 / (bounds.width - 1),
+            normalizedY: 0.5,
+            previous: CGPoint(x: bounds.minX, y: 400),
+            bounds: bounds
+        )
+        XCTAssertEqual(inwardFromLeft.point, CGPoint(x: bounds.minX + 1.4, y: 400))
+        XCTAssertEqual(inwardFromLeft.deltaX, 1)
+        XCTAssertEqual(inwardFromLeft.deltaY, 0)
+
+        let inwardFromBottom = PlatformInputSession.resolvePointerMove(
+            point: CGPoint(x: 520, y: bounds.maxY - 2),
+            normalizedX: 0.5,
+            normalizedY: (bounds.height - 2) / (bounds.height - 1),
+            previous: CGPoint(x: 520, y: bounds.maxY - 1),
+            bounds: bounds
+        )
+        XCTAssertEqual(inwardFromBottom.point, CGPoint(x: 520, y: bounds.maxY - 2))
+        XCTAssertEqual(inwardFromBottom.deltaX, 0)
+        XCTAssertEqual(inwardFromBottom.deltaY, -1)
+
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: bounds) { posted.append($0) }
+        session.handle(Self.makeMoveFrame(x: 0x8000, y: 0xFFFF, seq: 1))
+        session.handle(Self.makeMoveFrame(x: 0x8000, y: 0xFFFF, seq: 2))
+        XCTAssertEqual(posted.count, 2)
+        XCTAssertEqual(posted[1].type, .mouseMoved)
+        XCTAssertEqual(posted[1].location.y, bounds.maxY - 1, accuracy: 0.01)
+        XCTAssertEqual(posted[1].getIntegerValueField(.mouseEventDeltaY), 4)
+    }
+
+    @MainActor
+    func testContextMenuAndIntlHashKeyCodeMapping() {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
+            posted.append($0)
+        }
+        for (code, expected) in [("ContextMenu", Int64(0x6E)), ("IntlHash", Int64(0x2A)), ("Backslash", Int64(0x2A))] {
+            posted.removeAll()
+            session.handle(Self.makeKeyFrame(down: true, code: code))
+            session.handle(Self.makeKeyFrame(down: false, code: code))
+            XCTAssertEqual(posted.count, 2)
+            XCTAssertEqual(posted[0].type, .keyDown)
+            XCTAssertEqual(posted[1].type, .keyUp)
+            XCTAssertEqual(posted[0].getIntegerValueField(.keyboardEventKeycode), expected)
+            XCTAssertEqual(posted[1].getIntegerValueField(.keyboardEventKeycode), expected)
+        }
+    }
+
+    @MainActor
+    func testForceQuitGoesToTheHIDSystem() {
+        var works = true
+        var entered: [String] = []
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: .zero, postSystemKey: { key, down, flags in
+            guard works else { return false }
+            entered.append("\(key) \(down) \(String(flags.rawValue, radix: 16))")
+            return true
+        }) { posted.append($0) }
+        func escape(_ down: Bool, _ mods: UInt8) {
+            session.handle(Self.makeKeyFrame(down: down, mods: mods, code: "Escape"))
+        }
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x04, code: "AltLeft"))
+        session.handle(Self.makeKeyFrame(down: true, mods: 0x0C, code: "MetaLeft"))
+        posted.removeAll()
+        // Released with the modifiers already up: still where it was pressed.
+        escape(true, 0x0C)
+        escape(false, 0)
+        XCTAssertEqual(entered, ["53 true 180000", "53 false 0"])
+        XCTAssertTrue(posted.isEmpty)
+
+        // Escape with less than both, and when the HID system refuses, is a key like any other.
+        escape(true, 0x08)
+        escape(false, 0x08)
+        works = false
+        escape(true, 0x0C)
+        escape(false, 0x0C)
+        XCTAssertEqual(entered.count, 2)
+        XCTAssertEqual(posted.map(\.type), [.keyDown, .keyUp, .keyDown, .keyUp])
+    }
+
+    @MainActor
+    func testEveryNamedKeyHasAUsage() {
+        for code in PlatformInputSession.keyCodes.keys where PlatformInputSession.mediaKey(for: code) == nil {
+            XCTAssertNotNil(HardwareKeyEvent.usage(of: code), code)
+        }
+        XCTAssertEqual(HardwareKeyEvent.usage(of: "KeyZ"), .init(7, 0x1D))
+        XCTAssertEqual(HardwareKeyEvent.usage(of: "Digit0"), .init(7, 0x27))
+        XCTAssertEqual(HardwareKeyEvent.usage(of: "F12"), .init(7, 0x45))
+        XCTAssertEqual(HardwareKeyEvent.usage(of: "ArrowUp"), .init(7, 0x52))
+        XCTAssertEqual(HardwareKeyEvent.usage(of: "NumpadDecimal"), .init(7, 0x63))
+        XCTAssertEqual(HardwareKeyEvent.usage(of: "F20"), .init(7, 0x6F))
+        XCTAssertEqual(HardwareKeyEvent.usage(of: "MetaRight"), .init(7, 0xE7))
+    }
+}
