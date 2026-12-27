@@ -324,4 +324,3 @@ const struct wl_registry_listener tr_dnd_reg_listener = {
     .global        = reg_global,
     .global_remove = reg_global_remove,
 };
-

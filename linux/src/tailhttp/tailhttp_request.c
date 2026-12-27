@@ -502,4 +502,3 @@ parse_status_t tailhttp_parse_request_head(tailhttp_conn_t *conn, tailhttp_req_t
     conn->is_head = (strcmp(req->method, "HEAD") == 0);
     return PARSE_OK;
 }
-

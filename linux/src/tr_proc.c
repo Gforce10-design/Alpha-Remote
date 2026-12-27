@@ -546,4 +546,3 @@ int tr_proc_capture(const char *const *argv,
     return tr_proc_capture_cancellable(argv, timeout_ms, max_bytes, merge_stderr,
                                        NULL, out_buf, out_len, out_exit_code);
 }
-

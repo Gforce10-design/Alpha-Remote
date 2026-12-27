@@ -48,7 +48,8 @@ class MacOSReleaseContractTest(unittest.TestCase):
                 echo "build.sh SIGN_IDENTITY=${{SIGN_IDENTITY:-}} HARDENED_RUNTIME=${{HARDENED_RUNTIME:-}}" >> "{log_file}"
                 app="$PWD/.build/Alpha Remote.app"
                 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Web"
-                printf 'binary' > "$app/Contents/MacOS/Alpha Remote"
+                executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" Packaging/Info.plist)
+                printf 'binary' > "$app/Contents/MacOS/$executable"
                 printf '<html></html>' > "$app/Contents/Resources/Web/index.html"
                 """,
             )

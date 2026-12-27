@@ -443,4 +443,3 @@ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods)
     }
     pthread_mutex_unlock(&in->lock);
 }
-
