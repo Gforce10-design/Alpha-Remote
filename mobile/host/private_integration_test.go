@@ -16,7 +16,9 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media/samplebuilder"
 	"io"
 	"math/big"
 	"net"
@@ -36,6 +38,10 @@ import (
 )
 
 func TestPrivateNetworkRoundTrip(t *testing.T) {
+	privateNetworkRoundTrip(t)
+}
+
+func privateNetworkRoundTrip(t testing.TB) {
 	t.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
 	t.Setenv("TS_LOGS_DIR", t.TempDir())
 	seconds, budget := 900, 75*time.Second
@@ -119,7 +125,13 @@ func TestPrivateNetworkRoundTrip(t *testing.T) {
 	t.Log("CHECK TLS preflight accepts the fixture trust chain and rejects an unknown issuer")
 	secret := []byte(randomID())
 	defer clear(secret)
-	h, err := newHost(sender, state, readyCert, "android", secret, 1280, 720, true)
+	var samples []videoSample
+	width, height := 1280, 720
+	if path := os.Getenv("ALPHA_ANDROID_TEST_STREAM"); path != "" {
+		samples = androidPattern(t, path)
+		width, height = 1920, 1200
+	}
+	h, err := newHost(sender, state, readyCert, "android", secret, width, height, true)
 	stopOn(err, "start-production-host")
 	defer h.close()
 	endpoint := "https://" + h.authority
@@ -187,13 +199,13 @@ func TestPrivateNetworkRoundTrip(t *testing.T) {
 		session, err := a.NewPeerConnection(webrtc.Configuration{})
 		stopOn(err, "peer")
 		t.Cleanup(func() { session.Close() })
-		seen := make(chan bool, 1)
+		seen := make(chan int, 1)
 		session.OnTrack(func(track *webrtc.TrackRemote, recv *webrtc.RTPReceiver) {
-			_, _, e := track.ReadRTP()
-			select {
-			case seen <- e == nil && strings.EqualFold(track.Codec().MimeType, "video/H264"):
-			default:
+			if !strings.EqualFold(track.Codec().MimeType, "video/H264") {
+				seen <- -1
+				return
 			}
+			seen <- matchSamples(track, samples)
 		})
 		channel, err := session.CreateDataChannel("input", nil)
 		stopOn(err, "input")
@@ -216,15 +228,27 @@ func TestPrivateNetworkRoundTrip(t *testing.T) {
 		if channel.ReadyState() != webrtc.DataChannelStateOpen {
 			t.Fatalf("no SCTP channel (%s)", session.ConnectionState().String())
 		}
-		for range 5 {
-			h.sendVideo([]byte{0, 0, 0, 1, 0x65, 0x88, 0x80, 0x13, 0x02}, true)
-			time.Sleep(30 * time.Millisecond)
+		want := 1
+		if len(samples) == 0 {
+			for range 5 {
+				h.sendVideo([]byte{0, 0, 0, 1, 0x65, 0x88, 0x80, 0x13, 0x02}, true)
+				time.Sleep(30 * time.Millisecond)
+			}
+		} else {
+			want = len(samples)
+			ticker := time.NewTicker(time.Second / 60)
+			for _, frame := range samples {
+				<-ticker.C
+				h.sendVideo(frame.payload, frame.sync)
+			}
+			ticker.Stop()
 		}
 		select {
-		case success := <-seen:
-			if !success {
-				t.Fatal("bad RTP")
+		case count := <-seen:
+			if count != want {
+				t.Fatalf("H264 samples matched %d/%d", count, want)
 			}
+			t.Logf("CHECK H264 samples received %d/%d", count, want)
 		case <-time.After(4 * time.Second):
 			t.Fatal("H264 timed out")
 		}
@@ -295,4 +319,38 @@ func TestPrivateNetworkRoundTrip(t *testing.T) {
 	}
 	send("GET", "/api/status", nil, 401, nil)
 	t.Log("CHECK teardown")
+}
+
+// Reassemble the complete Android AVC pattern over the two private test
+// nodes and compare the bytes, not just RTP headers. The fast fixture runs
+// the original packet-only check without a video file.
+func matchSamples(track *webrtc.TrackRemote, samples []videoSample) int {
+	if len(samples) == 0 {
+		if _, _, err := track.ReadRTP(); err != nil {
+			return 0
+		}
+		return 1
+	}
+	builder := samplebuilder.New(64, &codecs.H264Packet{}, 90000)
+	matched, markers := 0, 0
+	for matched < len(samples) {
+		packet, _, err := track.ReadRTP()
+		if err != nil {
+			return matched
+		}
+		builder.Push(packet)
+		if packet.Marker {
+			markers++
+			if markers == len(samples) {
+				builder.Flush()
+			}
+		}
+		for frame := builder.Pop(); frame != nil; frame = builder.Pop() {
+			if matched >= len(samples) || !bytes.Equal(frame.Data, samples[matched].payload) {
+				return matched
+			}
+			matched++
+		}
+	}
+	return matched
 }

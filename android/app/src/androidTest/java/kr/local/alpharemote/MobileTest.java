@@ -18,6 +18,7 @@ import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
@@ -29,6 +30,9 @@ public final class MobileTest extends Instrumentation {
     private boolean shareSetup;
     private boolean external;
     private boolean realTime;
+    private boolean syntheticVideo;
+    private boolean sandboxTransport;
+    private static native int testTransport(String testDir);
     private Display second;
     private String externalMetrics;
     private String platform = "macos";
@@ -72,6 +76,8 @@ public final class MobileTest extends Instrumentation {
         shareSetup = args != null && "yes".equals(args.getString("checkShareSetup"));
         external = args != null && "yes".equals(args.getString("secondaryDisplay"));
         realTime = args != null && "yes".equals(args.getString("fiveMinutes"));
+        syntheticVideo = args != null && "yes".equals(args.getString("syntheticVideo"));
+        sandboxTransport = args != null && "yes".equals(args.getString("sandboxTransport"));
         if (args != null) {
             String choice = args.getString("targetPlatform", "macos");
             if ("windows".equals(choice) || "linux".equals(choice)) platform = choice;
@@ -92,7 +98,22 @@ public final class MobileTest extends Instrumentation {
             return;
         }
         try {
-            if (realTime) {
+            if (sandboxTransport) {
+                System.loadLibrary("alphatest");
+                var folder = Files.createTempDirectory(getTargetContext().getCacheDir().toPath(), "media-check");
+                var sample = folder.resolve("AlphaSynthetic.avc");
+                try {
+                    new AndroidVideoFixture().create(sample.toFile());
+                    int code = testTransport(folder.toString());
+                    if (code != 1) throw new AssertionError("transport check " + code);
+                    result.putString("mobile", "PASS - app sandbox, private HTTPS, WebRTC H264 90/90 matched, return tap, logout");
+                } finally {
+                    Files.deleteIfExists(sample);
+                    Files.deleteIfExists(folder);
+                }
+            } else if (syntheticVideo) {
+                result.putString("mobile", AndroidVideoFixture.render(getTargetContext()));
+            } else if (realTime) {
                 result.putString("mobile", checkRealTime());
             } else if (external) {
                 checkExternalDisplay();

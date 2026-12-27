@@ -91,3 +91,40 @@ done
 ```
 
 브라우저 엔진 2종, 데스크톱·터치 구성 2종, Android 제어·Android 보기·iOS 보기 3종을 각각 두 번 실행합니다. 합성 화면 1920×1200의 H.264 디코딩, 제어 모드에 한정된 탭과 홈 명령 수신, 종료 후 로그인 화면을 확인합니다. iOS 기기 자체를 외부에서 조작하는 시험은 포함하지 않습니다.
+
+## 8. Android 인코더에서 Mac 뷰어까지
+
+Android 36 ARM64 시험용 에뮬레이터와 설치된 로컬 앱을 사용합니다. 위 1번 절차처럼 Android SDK, NDK, JDK, Go와 모바일 호스트 빌드를 준비하세요. 아래에서 EMULATOR는 전용 에뮬레이터 일련번호입니다. 실제 기기에서는 실행하지 않습니다.
+
+```sh
+bash tests/e2e/build-android-transport.sh
+adb -s "$EMULATOR" install -r android/app/build/outputs/apk/androidTest/local/app-local-androidTest.apk
+adb -s "$EMULATOR" shell am instrument -w -e sandboxTransport yes kr.local.alpharemote.test/kr.local.alpharemote.MobileTest
+adb -s "$EMULATOR" shell am instrument -w -e syntheticVideo yes kr.local.alpharemote.test/kr.local.alpharemote.MobileTest
+work="$(mktemp -d)"
+adb -s "$EMULATOR" pull /sdcard/Android/data/kr.local.alpharemote/files/AlphaSynthetic.avc "$work/AlphaSynthetic.avc"
+python3 tests/e2e/verify-android-video.py "$work/AlphaSynthetic.avc"
+```
+
+두 시험은 모두 `PASS`와 최종 코드 `-1`을 확인합니다. 첫 시험은 일반 Android 앱 권한에서 인증서와 전송을 함께 검사합니다. 시험 전용 JNI 라이브러리가 메모리에 구성한 Tailscale 노드 두 대를 연결합니다. 움직이는 도형을 Android의 MediaCodec으로 인코딩합니다. 전송한 H.264 영상 90프레임을 WebRTC 수신단에서 다시 조립하고, 원본과 프레임마다 바이트를 비교합니다. 이어서 원격 탭의 누름·뗌 좌표를 검사하고 로그아웃합니다. **실제 사용자 계정, 화면 공유, 접근성, 시스템 인증서 변경은 필요하지 않습니다.**
+
+두 번째 시험에서 인코딩한 파일은 별도로 꺼내 FFmpeg와 FFprobe로 검증합니다. 1920×1200 영상에서 화면 중앙부의 색과 도형의 위치를 90프레임 모두 검사합니다. 앱의 화면 전송 설정과 동일하게 초당 60프레임을 요청하고 30번째 프레임 부근에서 새 기준 화면을 요청합니다. 이는 실제 화면 표시 속도를 측정하는 시험과 다릅니다.
+
+```sh
+export ALPHA_ANDROID_TEST_STREAM="$work/AlphaSynthetic.avc"
+(cd mobile/host && go test -race -tags=integration -count=3 -v -run '^TestPrivateNetworkRoundTrip$' .)
+```
+
+이 환경 변수로 7번을 다시 실행하면 데스크톱과 터치 브라우저가 Android 인코더에서 만든 영상을 받습니다. 브라우저에는 같은 도형이 여섯 곳 이상의 위치에 나타나야 합니다. 각 연결은 시험 전용 로컬 호스트에서 시작하며, 별도 네트워크 시험과 합산해 실물 기기의 연결로 판정하지 않습니다.
+
+Apple Silicon Mac에서는 다음 명령으로 macOS 자체의 WKWebView를 사용합니다. 작은 합성 영상 창이 열렸다가 닫힙니다. 이 시험 실행 파일은 로컬 주소, 해당 시험 인증서와 이름이 맞을 때만 요청을 받아들입니다. 로그인과 로그아웃, 실제 영상 통계, 도형의 이동, 제어·보기 모드별 입력 허용을 검사합니다.
+
+```sh
+swiftc -parse-as-library -target arm64-apple-macos14.0 tests/e2e/mac-mobile-viewer.swift \
+  macos/Sources/AlphaViewer/StreamMonitor.swift -o "$work/MacViewerCheck"
+(cd mobile/host && ALPHA_BROWSER_TEST=1 ALPHA_MAC_TEST_RUNNER="$work/MacViewerCheck" \
+  go test -race -count=2 -v -timeout=240s -run '^TestMobileViewer$' .)
+unset ALPHA_ANDROID_TEST_STREAM
+```
+
+**실물 검증 조건**은 갤럭시 탭에서 사용자가 공유와 터치를 허용한 시각, Mac 로그인 이후 영상 디코딩 통계, 시험 버튼에 대응하는 실제 입력입니다. 로그인 화면이 뜨기 전 발생한 직접 터치는 제외합니다. 시험 뒤 공유자는 태블릿에서 공유를 중지하고, 다른 기기에서는 뷰어를 닫습니다. 비밀번호와 개인 화면은 증빙 자료에 포함하지 않습니다.

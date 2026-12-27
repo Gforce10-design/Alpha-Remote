@@ -10,6 +10,7 @@ const { chromium, webkit } = process.env.WEBKIT_BIN && process.env.ALPHA_WEBKIT 
   ? require('playwright-core') : require('playwright');
 const apple = process.env.ALPHA_WEBKIT === '1';
 const desktop = process.env.ALPHA_DESKTOP === '1';
+const androidVideo = Boolean(process.env.ALPHA_ANDROID_TEST_STREAM);
 const { url, ca, mode, dimensions } = JSON.parse(readFileSync(0, 'utf8'));
 const [width, height] = dimensions.split('x').map(Number);
 const nativeMonitor = !!(apple && desktop);
@@ -89,6 +90,29 @@ try {
     stage='mac-monitor';
     await page.waitForFunction(()=>window.monitorEvents?.offer>0 && window.monitorEvents.connected>0 && window.monitorEvents.video>0);
   }
+  if (androidVideo) {
+    // Only runs against an in-process test host. Check the yellow rectangle
+    // moves on the blue field, not merely that a video clock advanced.
+    stage = 'decoded motion';
+    await page.waitForFunction(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 96;
+      canvas.height = 1;
+      const ctx = canvas.getContext('2d');
+      const video = document.getElementById('screen');
+      ctx.drawImage(video, 0, 594, 1920, 12, 0, 0, 96, 1);
+      const pixels = ctx.getImageData(0, 0, 96, 1).data;
+      const positions = window.testMotion ??= new Set();
+      if (pixels[0] > 90 || pixels[2] < 50) return false;
+      for (let i=0; i<96; i++) {
+        if (pixels[4*i] > 170 && pixels[4*i+1] > 120 && pixels[4*i+2] < 145) {
+          positions.add(i);
+          break;
+        }
+      }
+      return positions.size >= 6;
+    });
+  }
   stage = 'interaction';
   assert.equal(await page.locator('body.read-only').count(), control ? 0 : 1);
   if (desktop) await page.mouse.click(591,407);
@@ -115,7 +139,7 @@ try {
   assert.equal(codes.filter(([route,status]) => route === 'status' && status === 401).length,2);
   assert.equal(await page.locator('#authToken').inputValue(), '');
   assert.deepEqual(errors, []);
-  console.log('PASS', mode, apple ? 'WebKit' : 'Chromium', desktop ? 'desktop' : 'touch', 'decoded H.264', dimensions, nativeMonitor ? 'Mac monitor' : '', 'mode and logout', JSON.stringify(codes));
+  console.log('PASS', mode, apple ? 'WebKit' : 'Chromium', desktop ? 'desktop' : 'touch', 'decoded H.264', dimensions, androidVideo ? 'MediaCodec motion' : '', nativeMonitor ? 'Mac monitor' : '', 'mode and logout', JSON.stringify(codes));
 } catch (e) {
   console.log('FAIL', mode, stage, e.name, JSON.stringify(codes), JSON.stringify(errors));
   process.exitCode = 1;

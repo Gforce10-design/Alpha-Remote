@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -14,6 +16,42 @@ import (
 	"testing"
 	"time"
 )
+
+type videoSample struct {
+	payload []byte
+	sync    bool
+}
+
+// Read only the deterministic, generated test pattern from AndroidVideoFixture.
+// Preserve MediaCodec's access unit boundaries and key flags, including P frames.
+func androidPattern(t testing.TB, path string) []videoSample {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal("cannot open Android fixture")
+	}
+	defer file.Close()
+	const limit = 32 << 20
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	const magic = "ALPHA-TEST-AVC1"
+	if err != nil || len(raw) > limit || !bytes.HasPrefix(raw, []byte(magic)) {
+		t.Fatal("invalid Android fixture")
+	}
+	raw = raw[len(magic):]
+	samples := make([]videoSample, 0, 90)
+	for len(raw) >= 5 && len(samples) < 90 {
+		size := binary.BigEndian.Uint32(raw)
+		if size < 5 || size > 4<<20 || int(size) > len(raw)-5 || raw[4] > 1 {
+			t.Fatal("invalid Android sample")
+		}
+		samples = append(samples, videoSample{raw[5 : 5+size], raw[4] == 1})
+		raw = raw[5+size:]
+	}
+	if len(raw) != 0 || len(samples) != 90 || !samples[0].sync {
+		t.Fatal("incomplete Android fixture")
+	}
+	return samples
+}
 
 // The mobile host sends an actual synthetic H.264 frame and receives normal
 // viewer events. No real device, Tailscale account or screen permission is used.
@@ -26,13 +64,21 @@ func TestMobileViewer(t *testing.T) {
 	if os.Getenv("ALPHA_TABLET_STREAM") == "1" {
 		width, height = 1920, 1200
 	}
-	dimensions := fmt.Sprintf("%dx%d", width, height)
-	frame, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i",
-		"color=teal:s="+dimensions+":r=30", "-frames:v", "1", "-c:v", "libx264",
-		"-profile:v", "baseline", "-tune", "zerolatency", "-g", "1", "-f", "h264", "-").Output()
-	if err != nil || len(frame) < 128 {
-		t.Fatal("cannot prepare video fixture")
+	interval := time.Second / 30
+	var samples []videoSample
+	if path := os.Getenv("ALPHA_ANDROID_TEST_STREAM"); path != "" {
+		samples = androidPattern(t, path)
+		width, height, interval = 1920, 1200, time.Second/60
+	} else {
+		frame, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+			fmt.Sprintf("color=teal:s=%dx%d:r=30", width, height), "-frames:v", "1", "-c:v", "libx264",
+			"-profile:v", "baseline", "-tune", "zerolatency", "-g", "1", "-f", "h264", "-").Output()
+		if err != nil || len(frame) < 128 {
+			t.Fatal("cannot prepare video fixture")
+		}
+		samples = []videoSample{{frame, true}}
 	}
+	dimensions := fmt.Sprintf("%dx%d", width, height)
 	for _, mode := range []string{"android-control", "android-view", "ios-view"} {
 		t.Run(mode, func(t *testing.T) {
 			control := mode == "android-control"
@@ -51,6 +97,9 @@ func TestMobileViewer(t *testing.T) {
 			ctx, stop := context.WithTimeout(context.Background(), 36*time.Second)
 			defer stop()
 			cmd := exec.CommandContext(ctx, "node", "../../tests/e2e/mobile-host.mjs")
+			if runner := os.Getenv("ALPHA_MAC_TEST_RUNNER"); runner != "" {
+				cmd = exec.CommandContext(ctx, runner)
+			}
 			settings, _ := json.Marshal(map[string]string{
 				"url": s.URL, "mode": mode, "dimensions": dimensions,
 				"ca": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})),
@@ -63,14 +112,22 @@ func TestMobileViewer(t *testing.T) {
 			}
 			completed := make(chan error, 1)
 			go func() { completed <- cmd.Wait() }()
-			ticker := time.NewTicker(time.Second / 30)
+			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
 			go h.watchdog()
 			down, up, home := false, false, false
+			index := 0
 			for {
 				select {
 				case <-ticker.C:
-					h.sendVideo(frame, true)
+					if s := h.current(); s != nil && s.connected.Load() {
+						if s.keyframe.Load() {
+							index = 0
+						}
+						sample := samples[index]
+						h.sendVideo(sample.payload, sample.sync)
+						index = (index + 1) % len(samples)
+					}
 					batch := h.take()
 					if batch == "" {
 						continue

@@ -34,6 +34,9 @@ android {
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/viewerAssets'))
     testBuildType 'local'
     sourceSets.androidTest.assets.srcDir(layout.buildDirectory.dir('generated/testAssets'))
+    if (project.hasProperty('alphaTransportTest')) {
+        sourceSets.androidTest.jniLibs.srcDir('../../mobile/out/test-android')
+    }
     buildTypes {
         // For installation by the local owner only. Keep WebView debugging off.
         local {
