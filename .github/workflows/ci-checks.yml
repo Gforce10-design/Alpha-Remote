@@ -8,6 +8,8 @@ on:
       - 'web/**'
       - 'scripts/minify-web.py'
       - 'scripts/minify_web_assets.py'
+      - 'scripts/test-login.sh'
+      - 'tests/login_lifetime.c'
       - 'tests/*.test.mjs'
       - 'tests/clipboard-harness.mjs'
       - 'tests/input-harness.mjs'
@@ -103,7 +105,7 @@ jobs:
               shared/*)
                 macos=true
                 ;;
-              macos/*|tests/macos/*)
+              macos/*|tests/macos/*|scripts/test-login.sh|tests/login_lifetime.c)
                 macos=true
                 ;;
             esac
@@ -183,10 +185,13 @@ jobs:
       - name: Build minimal Mbed TLS 3.6.x
         run: ./tailrtc/scripts/build_mbedtls_min.sh
 
-      - name: Run macOS HostHTTPServerTests
+      - name: Check login lifetime and background resume
+        run: bash scripts/test-login.sh
+
+      - name: Run macOS host and viewer tests
         env:
-          COKACREMOTE_SKIP_WEBRTC: '1'
-        run: swift test --package-path macos --disable-automatic-resolution --filter HostHTTPServerTests
+          ALPHAREMOTE_SKIP_WEBRTC: '1'
+        run: swift test --package-path macos --disable-automatic-resolution --filter 'HostHTTPServerTests|AlphaViewerTests'
 
       - name: Run macOS release contract tests
         run: python3 -m unittest -v tests/macos/test_release_contract.py
