@@ -73,3 +73,21 @@ python3 tests/linux/verify_display_stream.py --repeat 3
 일반 사용자의 Windows 바탕화면에서 Windows 시험용 묶음의 Run-Checks.cmd를 실행합니다. 결과는 같은 폴더의 Alpha-Remote-result.txt에 남습니다. 자동 전송하지 않습니다. 실제 키를 보내는 옵션은 사용하지 않습니다.
 
 `test_input.exe --recorded-only`는 합성 입력의 Windows 키 코드와 키 해제 순서를 검사합니다. `test_input.exe`는 이와 별개로 언어별 키보드 배열 변환까지 검사합니다. 서비스 환경에서 배열을 불러오지 못하면 일반 사용자 환경에서 다시 실행해야 합니다. 파일 시험 역시 임시 사용자 파일의 열기·내용 비교를 포함합니다. 비대화형 서비스에서의 실패를 데스크톱 통과로 기록하지 않습니다.
+
+## 7. 모바일 1.3.4 HTTPS·브라우저 조합 시험
+
+Android와 iOS에서는 데스크톱 전용 LocalAPI 인증서 요청 대신 앱에 내장한 Tailscale 노드가 자기 주소에 대해 발급한 인증서를 씁니다. 실제 네트워크와 별도로, 기기 두 대를 모사한 시험 제어 서버와 HTTPS 테스트를 실행합니다. 호스트명·인증서 신뢰 체인이 맞아야만 미디어를 열 수 있습니다. 기기 인증서와 개인 키는 시험 기록에 포함하지 마세요.
+
+일치하는 Playwright와 브라우저를 설치하고 아래 명령을 실행합니다. WEBKIT_BIN을 지정할 경우 같은 브라우저 버전에 맞는 playwright-core가 필요합니다. WebKit 데스크톱 시험은 실제 Mac 뷰어의 StreamMonitor.swift에서 영상 처리 스크립트를 가져옵니다. 시험용 HTTPS 요청은 임시 서버 인증서를 검증하는 테스트 전용 경로로 전달됩니다. 실제 앱의 기기 등록·실제 네트워크 전송은 따로 확인합니다.
+
+```sh
+cd mobile/host
+for webkit in 0 1; do
+  for desktop in 0 1; do
+    ALPHA_BROWSER_TEST=1 ALPHA_TABLET_STREAM=1 ALPHA_WEBKIT=$webkit ALPHA_DESKTOP=$desktop \
+      go test -race -count=2 -run '^TestMobileViewer$' -timeout=240s -v .
+  done
+done
+```
+
+브라우저 엔진 2종, 데스크톱·터치 구성 2종, Android 제어·Android 보기·iOS 보기 3종을 각각 두 번 실행합니다. 합성 화면 1920×1200의 H.264 디코딩, 제어 모드에 한정된 탭과 홈 명령 수신, 종료 후 로그인 화면을 확인합니다. iOS 기기 자체를 외부에서 조작하는 시험은 포함하지 않습니다.

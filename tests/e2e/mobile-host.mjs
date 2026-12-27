@@ -5,24 +5,47 @@ import { readFileSync } from 'node:fs';
 import { request } from 'node:https';
 import assert from 'node:assert/strict';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
-const { url, ca, mode } = JSON.parse(readFileSync(0, 'utf8'));
+const require = createRequire(import.meta.url);
+const { chromium, webkit } = process.env.WEBKIT_BIN && process.env.ALPHA_WEBKIT === '1'
+  ? require('playwright-core') : require('playwright');
+const apple = process.env.ALPHA_WEBKIT === '1';
+const desktop = process.env.ALPHA_DESKTOP === '1';
+const { url, ca, mode, dimensions } = JSON.parse(readFileSync(0, 'utf8'));
+const [width, height] = dimensions.split('x').map(Number);
+const nativeMonitor = !!(apple && desktop);
 const origin = new URL(url);
 assert.equal(origin.protocol, 'https:');
 assert.equal(origin.hostname, '127.0.0.1');
 const control = mode === 'android-control';
 let stage = 'open';
-const browser = await chromium.launch();
+const browser = apple ? await webkit.launch({executablePath:process.env.WEBKIT_BIN}) : await chromium.launch();
 const errors = [];
 const codes = [];
 let recordLogout;
 const loggedOut = new Promise(resolve => {recordLogout = resolve;});
 try {
   const page = await browser.newPage({
-    viewport: { width: 1194, height: 834 }, locale: 'ko-KR', isMobile: true, hasTouch: true,
+    viewport: { width: 1194, height: 834 }, locale: 'ko-KR', isMobile: !desktop, hasTouch: !desktop,
   });
   page.setDefaultTimeout(9500);
   page.on('pageerror', e => errors.push(e.name));
+  if (nativeMonitor) {
+    const script = readFileSync(new URL('../../macos/Sources/AlphaViewer/StreamMonitor.swift',import.meta.url),'utf8')
+      .split('#"""')[1].split('"""#')[0];
+    // Test the same offer transformation as the Mac viewer, without logging
+    // any SDP, secret or user content. Only aggregate counters cross the bridge.
+    await page.addInitScript({content:`
+      window.monitorEvents={offer:0,connected:0,video:0};
+      Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{trvStats:{
+        postMessage({line}){
+          if(line.includes('offer kind=initial')) window.monitorEvents.offer++;
+          if(line.includes('state=connected')) window.monitorEvents.connected++;
+          if(line.includes('decoded=')) window.monitorEvents.video++;
+        }
+      }}}});
+      ${script}
+    `});
+  }
   await page.route('**/*', async route => {
     const input = route.request();
     const dest = new URL(input.url());
@@ -57,21 +80,32 @@ try {
   await page.locator('#authToken').fill('a fixture value');
   await page.locator('#authSubmit').click();
   stage = 'video';
-  await page.waitForFunction(() => {
+  await page.waitForFunction(([width, height]) => {
     const v = document.getElementById('screen');
-    return v.videoWidth === 640 && v.videoHeight === 360 && v.currentTime > 0.7 &&
+    return v.videoWidth === width && v.videoHeight === height && v.currentTime > 0.7 &&
       v.getVideoPlaybackQuality().totalVideoFrames >= 12 && document.getElementById('connection').hidden;
-  });
-  const frames = await page.evaluate(() => document.getElementById('screen').getVideoPlaybackQuality().totalVideoFrames);
+  }, [width,height]);
+  if (nativeMonitor) {
+    stage='mac-monitor';
+    await page.waitForFunction(()=>window.monitorEvents?.offer>0 && window.monitorEvents.connected>0 && window.monitorEvents.video>0);
+  }
   stage = 'interaction';
   assert.equal(await page.locator('body.read-only').count(), control ? 0 : 1);
-  await page.touchscreen.tap(591, 407);
+  if (desktop) await page.mouse.click(591,407);
+  else await page.touchscreen.tap(591, 407);
   if (control) {
+    if (desktop) {
+      await page.locator('#revealBar.visible').click();
+      await page.locator('#toolbar:not(.collapsed)').waitFor();
+    }
     await page.locator('#remoteKeysButton').click();
     await page.locator('[data-alias="H"]').click();
   } else {
     assert.equal(await page.locator('#remoteKeysButton').isVisible(), false);
   }
+  // The desktop toolbar can take several frames to animate. Count from
+  // dispatch so logout cannot close the channel before the last input arrives.
+  const frames = await page.evaluate(() => document.getElementById('screen').getVideoPlaybackQuality().totalVideoFrames);
   await page.waitForFunction(f => document.getElementById('screen').getVideoPlaybackQuality().totalVideoFrames > f + 16, frames);
   stage = 'logout';
   await page.evaluate(() => document.getElementById('logout').click());
@@ -81,7 +115,7 @@ try {
   assert.equal(codes.filter(([route,status]) => route === 'status' && status === 401).length,2);
   assert.equal(await page.locator('#authToken').inputValue(), '');
   assert.deepEqual(errors, []);
-  console.log('PASS', mode, 'decoded H.264 640x360, mode, and logout', JSON.stringify(codes));
+  console.log('PASS', mode, apple ? 'WebKit' : 'Chromium', desktop ? 'desktop' : 'touch', 'decoded H.264', dimensions, nativeMonitor ? 'Mac monitor' : '', 'mode and logout', JSON.stringify(codes));
 } catch (e) {
   console.log('FAIL', mode, stage, e.name, JSON.stringify(codes), JSON.stringify(errors));
   process.exitCode = 1;

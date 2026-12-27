@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -19,10 +20,15 @@ import (
 // Set ALPHA_BROWSER_TEST=1 with ffmpeg, Node and Playwright installed.
 func TestMobileViewer(t *testing.T) {
 	if os.Getenv("ALPHA_BROWSER_TEST") != "1" {
-		t.Skip("optional Chromium integration test")
+		t.Skip("optional desktop or touch browser test")
 	}
+	width, height := 640, 360
+	if os.Getenv("ALPHA_TABLET_STREAM") == "1" {
+		width, height = 1920, 1200
+	}
+	dimensions := fmt.Sprintf("%dx%d", width, height)
 	frame, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i",
-		"color=teal:s=640x360:r=30", "-frames:v", "1", "-c:v", "libx264",
+		"color=teal:s="+dimensions+":r=30", "-frames:v", "1", "-c:v", "libx264",
 		"-profile:v", "baseline", "-tune", "zerolatency", "-g", "1", "-f", "h264", "-").Output()
 	if err != nil || len(frame) < 128 {
 		t.Fatal("cannot prepare video fixture")
@@ -33,7 +39,7 @@ func TestMobileViewer(t *testing.T) {
 			h := testHost(t, control)
 			h.platform = strings.Split(mode, "-")[0]
 			h.owner = func(address string) bool { return address == "127.0.0.1" }
-			h.dimensions(640, 360)
+			h.dimensions(width, height)
 			s := httptest.NewUnstartedServer(h)
 			h.authority = s.Listener.Addr().String()
 			s.StartTLS()
@@ -46,7 +52,7 @@ func TestMobileViewer(t *testing.T) {
 			defer stop()
 			cmd := exec.CommandContext(ctx, "node", "../../tests/e2e/mobile-host.mjs")
 			settings, _ := json.Marshal(map[string]string{
-				"url": s.URL, "mode": mode,
+				"url": s.URL, "mode": mode, "dimensions": dimensions,
 				"ca": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})),
 			})
 			cmd.Stdin = bytes.NewReader(settings)
