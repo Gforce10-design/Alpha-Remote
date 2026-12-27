@@ -23,6 +23,14 @@ on:
       - 'shared/**'
       - '.github/workflows/ci-checks.yml'
   workflow_dispatch:
+    inputs:
+      macos_arch:
+        description: "Mac test runner architecture (use Intel when Apple Silicon runners are unavailable)"
+        type: choice
+        default: arm64
+        options:
+          - arm64
+          - x86_64
 
 permissions:
   contents: read
@@ -171,7 +179,7 @@ jobs:
     if: >-
       needs.changes.outputs.macos == 'true' &&
       (github.repository != 'LewisOrton/tailremote-dev' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_arch == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
