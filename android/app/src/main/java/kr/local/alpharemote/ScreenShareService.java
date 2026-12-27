@@ -27,6 +27,7 @@ import android.os.PowerManager;
 import android.view.Display;
 import android.view.Surface;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -104,6 +105,7 @@ public final class ScreenShareService extends Service {
             video.post(() -> {
                 try {
                     Point p=size();
+                    ShareEngine.identity(DeviceLabels.local(this).getBytes(StandardCharsets.UTF_8),DeviceLabels.tablet(this));
                     if (closing.get()||!ShareEngine.begin(secret,p.x,p.y,controlling)) {stopSelf();return;}
                     resize(p.x,p.y);
                     main.post(check);

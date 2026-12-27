@@ -32,6 +32,7 @@ public final class MobileTest extends Instrumentation {
     private boolean realTime;
     private boolean syntheticVideo;
     private boolean sandboxTransport;
+    private String preview;
     private static native int testTransport(String testDir);
     private Display second;
     private String externalMetrics;
@@ -79,6 +80,7 @@ public final class MobileTest extends Instrumentation {
         syntheticVideo = args != null && "yes".equals(args.getString("syntheticVideo"));
         sandboxTransport = args != null && "yes".equals(args.getString("sandboxTransport"));
         if (args != null) {
+            preview = args.getString("routePreview");
             String choice = args.getString("targetPlatform", "macos");
             if ("windows".equals(choice) || "linux".equals(choice)) platform = choice;
         }
@@ -98,7 +100,10 @@ public final class MobileTest extends Instrumentation {
             return;
         }
         try {
-            if (sandboxTransport) {
+            if (preview != null) {
+                routePreview("duplicate".equals(preview), "login".equals(preview));
+                result.putString("mobile", "PASS - device direction, identity, mode and stable rows");
+            } else if (sandboxTransport) {
                 System.loadLibrary("alphatest");
                 var folder = Files.createTempDirectory(getTargetContext().getCacheDir().toPath(), "media-check");
                 var sample = folder.resolve("AlphaSynthetic.avc");
@@ -128,6 +133,96 @@ public final class MobileTest extends Instrumentation {
             finish(Activity.RESULT_CANCELED, result);
         }
     }
+    // Visible only in the instrumentation APK. No session, registered device
+    // or permission is needed to exercise the real discovery UI.
+    private void routePreview(boolean duplicate, boolean login) throws Exception {
+        android.content.SharedPreferences labels =
+            getTargetContext().getSharedPreferences("device_labels", android.content.Context.MODE_PRIVATE);
+        String original = labels.getString("local_display_name", null);
+        boolean tablet = DeviceLabels.tablet(getTargetContext());
+        String owner = tablet ? "Galaxy Tab S10+" : "Galaxy S25 Ultra";
+        String target = tablet ? "Galaxy S25 Ultra" : "Galaxy Tab S10+";
+        labels.edit().putString("local_display_name", owner).commit();
+        Activity activity = null;
+        try {
+            MainActivity launch = (MainActivity)startActivitySync(
+                new Intent(getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            activity = launch;
+            waitForIdleSync();
+            runOnMainSync(() -> {
+                launch.stopDiscovery();
+                HostDiscovery.Computer mac = new HostDiscovery.Computer(
+                    URI.create("https://studio.demo.ts.net:7443/"), "Mac Studio", "macos", 1L,"desktop",false);
+                HostDiscovery.Computer remote = new HostDiscovery.Computer(
+                    URI.create("https://alpha-android.demo.ts.net:7443/"),target, "android", 2L,
+                    tablet ? "phone" : "tablet",false);
+                HostDiscovery.Computer readonly = new HostDiscovery.Computer(
+                    URI.create("https://alpha-ios.demo.ts.net:7443/"),"iPad Air","ios",3L,"tablet",true);
+                HostDiscovery.Computer twin = new HostDiscovery.Computer(
+                    URI.create("https://alpha-android-1.demo.ts.net:7443/"),target,"android",4L,
+                    remote.deviceType(),true);
+                java.util.List<HostDiscovery.Computer> data = duplicate ?
+                    java.util.Arrays.asList(mac,remote,twin,readonly) : java.util.Arrays.asList(mac,remote,readonly);
+                launch.renderHosts(true,data);
+                ViewGroup list = launch.findViewById(R.id.devices);
+                if (list.getChildCount()!=data.size()) throw new AssertionError("visible route count");
+                View row = list.getChildAt(1);
+                if (!target.contentEquals(((android.widget.TextView)row.findViewById(R.id.deviceName)).getText()))
+                    throw new AssertionError("wrong remote device");
+                String route = ((android.widget.TextView)row.findViewById(R.id.deviceRoute)).getText().toString();
+                if (!route.contains(DeviceLabels.role(launch)) || !route.contains(remote.kind()) || !route.contains("→"))
+                    throw new AssertionError("missing direction");
+                if (!"보기 전용".contentEquals(((android.widget.TextView)list.getChildAt(data.size()-1)
+                        .findViewById(R.id.deviceAction)).getText())) throw new AssertionError("view-only mode");
+                if (duplicate && !"alpha-android-1".contentEquals(((android.widget.TextView)list.getChildAt(2)
+                        .findViewById(R.id.deviceHint)).getText())) throw new AssertionError("identical device names");
+                java.util.List<HostDiscovery.Computer> next = new java.util.ArrayList<>(data);
+                next.set(1,new HostDiscovery.Computer(remote.address(),remote.name(),"android",8000L,
+                    remote.deviceType(),remote.viewOnly()));
+                launch.renderHosts(true,next);
+                if (list.getChildAt(1)!=row) throw new AssertionError("heartbeat replaced target");
+                DeviceList separate = new DeviceList(launch.findViewById(R.id.form),
+                    (origin,name,readOnly) -> {}, () -> {});
+                separate.render(true, data, remote.address());
+                if (list.getChildCount()!=data.size()-1)
+                    throw new AssertionError("this device offered as its own destination");
+                separate.render(true,data,null);
+                if (list.getChildCount()!=data.size())
+                    throw new AssertionError("missing distinct host");
+                launch.renderSharing(true,false);
+                if (!launch.findViewById(R.id.stopSharing).isShown() ||
+                    !((android.widget.TextView)launch.findViewById(R.id.sharingInfo)).getText().toString()
+                         .contains(launch.getString(R.string.watch_mode))) throw new AssertionError("active view-only status");
+                launch.renderSharing(true,true);
+                if (!((android.widget.TextView)launch.findViewById(R.id.sharingInfo)).getText().toString()
+                        .contains(launch.getString(R.string.touch_mode))) throw new AssertionError("active control status");
+                if (!"sharing".equals(preview)) {
+                    launch.renderSharing(false,false);
+                    if (launch.findViewById(R.id.sharingBanner).isShown())
+                        throw new AssertionError("stale sharing status");
+                }
+            });
+            if (login) {
+                runOnMainSync(launch::finish);
+                waitForIdleSync();
+                SystemClock.sleep(800);
+                activity = openFixture();
+                check("source and target",
+                    "document.getElementById('authSource').textContent.includes('이 ') && " +
+                    "document.getElementById('authTarget').textContent==='Mac Studio' && " +
+                    "document.getElementById('authHost').textContent.includes('mobile.test')");
+                runOnMainSync(() -> web.clearFocus());
+            }
+            Bundle notice = new Bundle();
+            notice.putString("fixture","route-ready");
+            sendStatus(7,notice);
+            SystemClock.sleep(6500);
+        } finally {
+            if (activity!=null) runOnMainSync(activity::finish);
+            labels.edit().putString("local_display_name", original).commit();
+        }
+    }
+
     private void suspendViewer(Activity activity, long milliseconds) throws Exception {
         ActivityMonitor monitor = addMonitor(ShareActivity.class.getName(), null, false);
         runOnMainSync(() -> activity.startActivity(new Intent(activity, ShareActivity.class)));
@@ -229,15 +324,22 @@ public final class MobileTest extends Instrumentation {
         String peer = read(getContext().getAssets().open("mobile-peer.js"))
             .replace("platform: 'macos'", "platform: '" + platform + "'")
             .replace("location.search.includes('login')", "true");
-        ViewerClient assets = new ViewerClient(activity.getAssets(), URI.create(ORIGIN), () -> {});
-        String html = read(activity.getAssets().open("web/index.html"))
+        if ("login".equals(preview)) peer = "Object.defineProperty(navigator,'languages',{value:['ko-KR']});" + peer;
+        String displayLabel = switch (platform) {
+            case "windows" -> "Windows PC";
+            case "linux" -> "Linux PC";
+            default -> "Mac Studio";
+        };
+        ViewerClient assets = new ViewerClient(activity.getAssets(), URI.create(ORIGIN), () -> {},
+            DeviceLabels.role(activity), displayLabel, false);
+        String html = assets.withRoute(read(activity.getAssets().open("web/index.html")))
             .replace("<head>", "<head><script>" + peer + "</script>");
         runOnMainSync(() -> {
             MainActivity launch = (MainActivity)activity;
             // Reserved .test origin with every request intercepted by this fixture.
             // Use a non-practice viewer to exercise the real Activity lifecycle.
             HostDiscovery.Computer device = new HostDiscovery.Computer(URI.create(ORIGIN),
-                "Test desktop","linux",SystemClock.elapsedRealtime());
+                displayLabel,platform,SystemClock.elapsedRealtime());
             launch.renderHosts(true, java.util.Collections.singletonList(device));
             ViewGroup rows = launch.findViewById(R.id.devices);
             if (rows.getChildCount()!=1) throw new AssertionError("missing device");

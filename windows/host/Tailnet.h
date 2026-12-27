@@ -137,6 +137,7 @@ struct TailnetPeer {
     std::string networkPath;
     std::vector<std::string> ips;
     std::vector<LanInterface> lan;
+    bool viewOnly = false;
     std::string activeNetworkPath() const;
 };
 struct Tailnet {

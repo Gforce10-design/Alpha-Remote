@@ -46,7 +46,12 @@ final class HostDiscovery implements AutoCloseable {
     private volatile boolean closed;
     private volatile Network activeNetwork;
 
-    record Computer(URI address, String name, String platform, long seen) {}
+    record Computer(URI address, String name, String platform, long seen, String deviceType, boolean viewOnly) {
+        Computer(URI address, String name, String platform, long seen) {
+            this(address, name, platform, seen, "", "ios".equals(platform));
+        }
+        String kind() {return DeviceLabels.remoteKind(platform,deviceType);}
+    }
     interface Listener { void changed(boolean vpn, List<Computer> devices); }
 
     HostDiscovery(Context context, Listener listener) {
@@ -174,14 +179,20 @@ final class HostDiscovery implements AutoCloseable {
                 if (!platform.matches("macos|windows|linux|android|ios")) return null;
                 String name = data.optString("name").replaceAll("[\\p{Cntrl}\\p{Cf}]", "").trim();
                 if (name.isEmpty() || name.length() > 96) name = uri.getHost().split("\\.")[0];
-                return new Computer(uri, name, platform, SystemClock.elapsedRealtime());
+                String type = data.optString("deviceType","");
+                if (!type.matches("phone|tablet|desktop|laptop|mobile")) type = "";
+                boolean readOnly = "ios".equals(platform) || data.optBoolean("viewOnly","android".equals(platform));
+                return new Computer(uri, name, platform, SystemClock.elapsedRealtime(), type, readOnly);
             }
         } catch (Exception unavailable) { return null; }
         finally { if (conn != null) conn.disconnect(); }
     }
     private void publish() {
         List<Computer> list = new ArrayList<>(live.values());
-        list.sort((a,b) -> a.name().compareToIgnoreCase(b.name()));
+        list.sort((a,b) -> {
+            int n = a.name().compareToIgnoreCase(b.name());
+            return n != 0 ? n : a.address().compareTo(b.address());
+        });
         listener.changed(true,list);
     }
 }

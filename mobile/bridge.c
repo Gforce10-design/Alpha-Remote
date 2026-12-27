@@ -23,6 +23,13 @@ JNIEXPORT jstring JNICALL METHOD(link)(JNIEnv *env,jclass type) {
     free(value);
     return result;
 }
+JNIEXPORT void JNICALL METHOD(identity)(JNIEnv *env,jclass type,jbyteArray label,jboolean tablet) {
+    jsize size=(*env)->GetArrayLength(env,label);
+    if (size<1 || size>384) return;
+    jbyte bytes[384];
+    (*env)->GetByteArrayRegion(env,label,0,size,bytes);
+    if (!(*env)->ExceptionCheck(env)) AlphaIdentity(bytes,size,tablet?1:0);
+}
 JNIEXPORT jboolean JNICALL METHOD(begin)(JNIEnv *env,jclass type,jbyteArray value,jint width,jint height,jboolean control) {
     jsize length=(*env)->GetArrayLength(env,value);
     jbyte *bytes=(*env)->GetByteArrayElements(env,value,NULL);

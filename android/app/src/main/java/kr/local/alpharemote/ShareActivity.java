@@ -83,6 +83,8 @@ public final class ShareActivity extends ComponentActivity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         setContentView(R.layout.share);
+        ((TextView)findViewById(R.id.shareDirection)).setText(getString(R.string.share_role,DeviceLabels.role(this)));
+        ((TextView)findViewById(R.id.shareDevice)).setText(DeviceLabels.local(this));
         field=findViewById(R.id.sharePass);
         status=findViewById(R.id.shareState);
         start=findViewById(R.id.shareStart);

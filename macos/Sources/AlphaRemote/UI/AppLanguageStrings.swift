@@ -32,7 +32,8 @@ extension AppLanguage {
             table["password.save"] = korean ? "저장" : "Save"
             table["password.cancel"] = korean ? "취소" : "Cancel"
             table["password.invalid"] = korean ? "같은 비밀번호를 두 번 입력하세요. 8자 이상이어야 합니다." : "Enter the same password twice (at least 8 characters)."
-            table["menu.viewer"] = korean ? "다른 컴퓨터에 연결…" : "Connect to a computer…"
+            table["menu.viewer"] = korean ? "주소로 직접 연결…" : "Connect by address…"
+            table["devices.watch"] = korean ? "화면 보기" : "View screen"
             table["viewer.failed"] = korean ? "접속 창을 열 수 없습니다." : "Could not open the viewer."
             result[code] = table
         }

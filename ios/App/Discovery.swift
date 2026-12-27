@@ -1,12 +1,46 @@
 import Foundation
 import Network
+import UIKit
 
 struct Computer: Identifiable, Hashable {
     let origin: URL
     let name: String
     let platform: String
     let seen: Date
+    var deviceType: String = ""
+    var viewOnly = false
     var id: String { origin.absoluteString }
+    var readOnly: Bool { platform == "ios" || viewOnly }
+    var kind: String {
+        switch platform {
+        case "macos": return "Mac"
+        case "windows": return "Windows PC"
+        case "linux": return "Linux PC"
+        case "android": return deviceType=="tablet" ? "Android 태블릿" : deviceType=="phone" ? "Android 폰" : "Android 기기"
+        case "ios": return deviceType=="tablet" ? "iPad" : deviceType=="phone" ? "iPhone" : "iPhone·iPad"
+        default: return "기기"
+        }
+    }
+    var symbol: String {
+        switch deviceType {
+        case "tablet": return "ipad.landscape"
+        case "phone", "mobile": return "iphone"
+        case "laptop": return "laptopcomputer"
+        default: return "desktopcomputer"
+        }
+    }
+    static func label(_ s:String)->String {
+        let raw = s.replacingOccurrences(of: #"[\p{Cc}\p{Cf}\s]+"#,with:" ",options:.regularExpression)
+        return String(raw.trimmingCharacters(in:.whitespacesAndNewlines).prefix(48))
+    }
+    @MainActor static var sourceKind:String {
+        UIDevice.current.userInterfaceIdiom == .pad ? "이 iPad" : "이 iPhone"
+    }
+    @MainActor static var localName:String {
+        let chosen = label(UserDefaults.standard.string(forKey:"alpha.localName") ?? "")
+        if !chosen.isEmpty { return chosen }
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+    }
     static func address(_ source: String) -> URL? {
         let input = source.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let components = URLComponents(string: input.hasPrefix("https://") ? input : "https://" + input),
@@ -36,7 +70,12 @@ final class Discovery: ObservableObject {
         config.httpShouldSetCookies = false
         return URLSession(configuration:config, delegate:PrivateResponses(), delegateQueue:nil)
     }()
-    private struct Host: Decodable { let service, platform, name:String; let ready: Bool }
+    private struct Host: Decodable {
+        let service, platform, name: String
+        let ready: Bool
+        let deviceType: String?
+        let viewOnly: Bool?
+    }
 
     func start() {
         stop()
@@ -63,8 +102,11 @@ final class Discovery: ObservableObject {
                     DispatchQueue.main.async {
                         guard let self, let service, self.listener === service else{return}
                         self.computers.removeAll {$0.origin==address}
-                        self.computers.append(Computer(origin:address,name:String(host.name.prefix(80)),platform:host.platform,seen:Date()))
-                        self.computers.sort {$0.name<$1.name}
+                        let title = Computer.label(host.name)
+                        self.computers.append(Computer(origin:address,name:title.isEmpty ? name : title,
+                            platform:host.platform,seen:Date(),deviceType:host.deviceType ?? "",
+                            viewOnly:host.viewOnly ?? (host.platform == "android")))
+                        self.computers.sort {($0.name,$0.id)<($1.name,$1.id)}
                     }
                 }.resume()
             }

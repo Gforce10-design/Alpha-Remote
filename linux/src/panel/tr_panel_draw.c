@@ -348,13 +348,21 @@ void tr_panel_draw_icon_refresh(const tr_gfx_t *g, cairo_t *cr,
 }
 
 void tr_panel_draw_icon_device(const tr_gfx_t *g, cairo_t *cr,
-                               double cx, double cy, bool is_desktop, tr_rgba_t col) {
+                               double cx, double cy, bool is_desktop, int mobile_kind, tr_rgba_t col) {
     g->save(cr);
     tr_panel_set_color(g, cr, col);
     g->set_line_width(cr, 1.45);
     g->set_line_cap(cr, TR_CAIRO_LINE_CAP_ROUND);
     g->set_line_join(cr, TR_CAIRO_LINE_JOIN_ROUND);
-    if (is_desktop) {
+    if (mobile_kind) {
+        double dx = mobile_kind == 2 ? 8.2 : 4.6;
+        double dy = mobile_kind == 2 ? 5.8 : 8.0;
+        tr_panel_path_rounded_rect(g, cr, cx-dx, cy-dy, dx*2, dy*2, 1.8);
+        g->stroke(cr);
+        g->move_to(cr, cx-1.1, cy+dy-2.4);
+        g->line_to(cr, cx+1.1, cy+dy-2.4);
+        g->stroke(cr);
+    } else if (is_desktop) {
         /* Desktop monitor */
         tr_panel_path_rounded_rect(g, cr, cx - 7.5, cy - 6.0, 15.0, 9.5, 1.8);
         g->stroke(cr);

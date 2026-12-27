@@ -2,11 +2,15 @@ package kr.local.alpharemote;
 
 import android.content.res.AssetManager;
 import android.net.Uri;
+import android.text.TextUtils;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.net.URI;
 import java.util.Collections;
@@ -39,12 +43,40 @@ final class ViewerClient extends WebViewClient {
     private final String authority;
     private final boolean practice;
     private final Runnable saveSource;
+    private final String sourceLabel, targetLabel;
+    private final boolean viewOnly;
 
     ViewerClient(AssetManager assets, URI origin, Runnable saveSource) {
+        this(assets,origin,saveSource,"","",false);
+    }
+
+    ViewerClient(AssetManager assets, URI origin, Runnable saveSource,
+                 String sourceLabel, String targetLabel, boolean viewOnly) {
         this.assets = assets;
         authority = origin.getRawAuthority();
         practice = origin.equals(PRACTICE);
         this.saveSource = saveSource;
+        this.sourceLabel = sourceLabel;
+        this.targetLabel = targetLabel;
+        this.viewOnly = viewOnly;
+    }
+
+    // Only decorate the bundled document. The name isn't a URL parameter or
+    // part of the sign-in request. Never interpret a remote name as markup.
+    String withRoute(String html) {
+        return html.replace("id=\"authRoute\"", "id=\"authRoute\" data-source=\"" +
+            TextUtils.htmlEncode(sourceLabel) + "\" data-target=\"" +
+            TextUtils.htmlEncode(targetLabel) + "\" data-read-only=\"" + viewOnly + "\"");
+    }
+
+    private InputStream assetStream(String asset) throws IOException {
+        if (!"web/index.html".equals(asset)) return assets.open(asset);
+        try (InputStream in = assets.open(asset); ByteArrayOutputStream data = new ByteArrayOutputStream()) {
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = in.read(chunk)) != -1) data.write(chunk,0,n);
+            return new ByteArrayInputStream(withRoute(data.toString("UTF-8")).getBytes(StandardCharsets.UTF_8));
+        }
     }
     private boolean sameOrigin(Uri uri) {
         return "https".equals(uri.getScheme()) && authority.equals(uri.getEncodedAuthority());
@@ -90,7 +122,7 @@ final class ViewerClient extends WebViewClient {
             headers.put("X-Content-Type-Options", "nosniff");
             return new WebResourceResponse(mime, "png".equals(ext) ? null : "UTF-8",
                 200, "OK", headers,
-                assets.open(asset));
+                assetStream(asset));
         } catch (IOException ignored) {
             return denied();
         }

@@ -107,6 +107,8 @@ std::wstring peerActionLabel(const Peer &peer) {
     if (!peer.available) {
         return T(tv::i18n::Key::DeviceWakeBtn);
     }
+    if (peer.viewOnly && !peer.viewing && !peerIsControlling(peer))
+        return model.language == "ko" ? L"화면 보기" : L"View";
     return (!stalePeers && peer.viewing && !peerIsControlling(peer)) ? T(tv::i18n::Key::DeviceShowBtn)
                                                                      : T(tv::i18n::Key::DeviceConnectBtn);
 }
@@ -117,9 +119,29 @@ float peerActionButtonWidth(int rowWidthPx) {
                             tv::i18n::Key::DeviceWakeBtn}) {
         maxLabelW = std::max(maxLabelW, measureTextWidth(T(k), fmtSemiBold.Get()));
     }
+    maxLabelW = std::max(maxLabelW, measureTextWidth(model.language == "ko" ? L"화면 보기" : L"View", fmtSemiBold.Get()));
     const float qrOuterW = pxf(88.0f);
     const float measuredBtnW = maxLabelW + pxf(24.0f);
     return std::min(std::max(measuredBtnW, qrOuterW), std::max(qrOuterW, float(rowWidthPx) * 0.45f));
+}
+
+static std::wstring peerDirection(const Peer &peer) {
+    const bool ko = model.language == "ko";
+    const auto &type = peer.deviceType;
+    std::wstring target;
+    if (peer.os == "ios" || peer.os == "iOS")
+        target = type == "tablet" ? L"iPad" : type == "phone" ? L"iPhone" : L"iOS";
+    else if (type == "tablet") target = ko ? L"태블릿" : L"Tablet";
+    else if (type == "phone") target = ko ? L"폰" : L"Phone";
+    else if (peer.os == "android" || type == "mobile") target = L"Android";
+    else if (peer.os == "windows") target = L"Windows";
+    else if (peer.os == "linux") target = L"Linux";
+    else if (peer.os == "macos" || peer.os == "macOS") target = L"Mac";
+    else target = ko ? L"기기" : L"Device";
+    std::wstring result = ko ? L"이 PC → " : L"This PC → ";
+    result += target;
+    if (peer.viewOnly) result += ko ? L" · 보기 전용" : L" · View only";
+    return result;
 }
 
 std::wstring peerRelaySubtitle(const Peer &peer, std::string &relayTagOut) {
@@ -135,7 +157,7 @@ std::wstring peerRelaySubtitle(const Peer &peer, std::string &relayTagOut) {
         if (isRelayed) {
             sub += L" \u00B7 " + wide(relayTagOut);
         }
-        return sub;
+        return peerDirection(peer) + L" · " + sub;
     }
     if (peer.latencyMs) {
         sub = std::to_wstring(*peer.latencyMs) + L" ms";
@@ -147,7 +169,7 @@ std::wstring peerRelaySubtitle(const Peer &peer, std::string &relayTagOut) {
     if (sub.empty()) {
         sub = T(tv::i18n::Key::DeviceOnline);
     }
-    return sub;
+    return peerDirection(peer) + L" · " + sub;
 }
 
 RECT peerRelayLinkRect(size_t index) {

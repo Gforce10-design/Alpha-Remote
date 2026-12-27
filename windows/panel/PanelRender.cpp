@@ -292,7 +292,7 @@ void drawBrandIcon(float x, float y, float w, float h) {
                      br.Get(), sw, st.Get());
 }
 
-void drawLaptopTile(float x, float y, float w, float h, float radius, bool connectedTint, bool isDesktop) {
+void drawLaptopTile(float x, float y, float w, float h, float radius, bool connectedTint, bool isDesktop, int mobileKind) {
     float tileR = std::max(radius, w * 0.27f);
     COLORREF tileFill = connectedTint ? theme.goodPill : theme.tint;
     COLORREF glyphCol = connectedTint ? theme.good : theme.accent;
@@ -304,6 +304,17 @@ void drawLaptopTile(float x, float y, float w, float h, float radius, bool conne
     auto screenFillBr = makeBrush(glyphCol, theme.darkMode ? 0.24f : 0.20f);
     auto st = roundStroke();
     float sw = std::max(1.45f, 1.65f * s);
+
+    if (mobileKind) {
+        const float dx = (mobileKind == 2 ? 8.4f : 4.6f) * s;
+        const float dy = (mobileKind == 2 ? 6.0f : 8.1f) * s;
+        auto frame = D2D1::RoundedRect(D2D1::RectF(cx - dx, cy - dy, cx + dx, cy + dy), 2*s, 2*s);
+        theme.drawingTarget()->FillRoundedRectangle(frame, screenFillBr.Get());
+        theme.drawingTarget()->DrawRoundedRectangle(frame, strokeBr.Get(), sw, st.Get());
+        theme.drawingTarget()->DrawLine(D2D1::Point2F(cx - 1.25f*s, cy + dy - 2.5f*s),
+                                         D2D1::Point2F(cx + 1.25f*s, cy + dy - 2.5f*s), strokeBr.Get(), sw, st.Get());
+        return;
+    }
 
     if (isDesktop) {
         // Desktop monitor: rounded screen + center stand neck + clean horizontal foot

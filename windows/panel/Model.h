@@ -23,6 +23,8 @@ struct Peer {
     bool canWake = false;
     std::string mac;
     std::string lastSeen;
+    std::string os;
+    bool viewOnly = false;
     bool operator==(const Peer &) const = default;
 };
 struct DirectAddress {
@@ -265,14 +267,15 @@ inline std::optional<DiscoverResult> discover(bool progressive = false, size_t s
         if (auto lat = p["latencyMs"]; lat.isInt()) latencyMs = lat.i32();
         auto urlStr = p.str("url");
         std::wstring url = urlStr.empty() ? (dns.empty() ? std::wstring() : (L"https://" + dns + L":7443")) : wide(urlStr);
-        std::string dtype = p.str("deviceType", "laptop") == "desktop" ? "desktop" : "laptop";
+        std::string dtype = p.str("deviceType", "laptop");
         bool viewing = p.boolean("viewing", false);
         bool available = p.boolean("available", true);
         bool canWake = p.boolean("canWake", false);
         std::string mac = p.str("mac");
         std::string lastSeen = p.str("lastSeen");
         out.peers.push_back({wide(p.str("name", p.str("dns"))), dns, std::move(url), latencyMs, p.str("networkPath"),
-                             std::move(dtype), viewing, std::move(idStr), available, canWake, std::move(mac), std::move(lastSeen)});
+                             std::move(dtype), viewing, std::move(idStr), available, canWake, std::move(mac), std::move(lastSeen),
+                             p.str("os"), p.boolean("viewOnly",false)});
     });
     return out;
 }

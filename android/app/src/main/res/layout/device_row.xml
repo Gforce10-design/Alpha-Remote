@@ -1,0 +1,26 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="horizontal" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:layout_marginBottom="10dp"
+    android:background="@drawable/host_entry" android:gravity="center_vertical"
+    android:minHeight="90dp" android:paddingStart="14dp" android:paddingEnd="5dp"
+    android:paddingVertical="13dp" android:clickable="true" android:focusable="true"
+    android:foreground="?android:attr/selectableItemBackground">
+    <ImageView android:id="@+id/deviceIcon" android:layout_width="42dp" android:layout_height="42dp"
+        android:padding="9dp" android:background="@drawable/device_icon"
+        android:importantForAccessibility="no"/>
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp"
+        android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="13dp">
+        <TextView android:id="@+id/deviceName" style="@style/Caption" android:textSize="18sp"
+            android:textColor="#F7FAFF" android:textStyle="bold" android:maxLines="2" android:ellipsize="end"/>
+        <TextView android:id="@+id/deviceRoute" style="@style/Caption" android:textSize="14sp"
+            android:textColor="#C3D3EB" android:layout_marginTop="3dp"/>
+        <TextView android:id="@+id/deviceHint" style="@style/Caption" android:textSize="12sp"
+            android:visibility="gone" android:textColor="#A2B4CE" android:layout_marginTop="2dp"/>
+    </LinearLayout>
+    <TextView android:id="@+id/deviceAction" style="@style/Caption" android:layout_width="wrap_content"
+        android:maxWidth="82dp" android:textSize="13sp" android:textStyle="bold" android:layout_marginStart="4dp"
+        android:gravity="center" android:textColor="#77ECD2"/>
+    <ImageButton android:id="@+id/deviceInfo" android:layout_width="48dp" android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless" android:padding="14dp"
+        android:src="@drawable/device_info" android:tint="#94A9C4" android:contentDescription="기기 정보와 별칭"/>
+</LinearLayout>

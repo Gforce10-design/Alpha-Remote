@@ -8,9 +8,36 @@ struct DesktopPeer: Sendable, Equatable {
     let networkPath: String?
     let viewing: Bool
     let deviceType: String?
+    let platform: String?
+    let viewOnly: Bool
     let url: URL?
     let lan: [LANInterface]
     let lastSeen: Date?
+
+    var symbol: String {
+        switch deviceType {
+        case "phone", "mobile": return "iphone"
+        case "tablet": return "ipad.landscape"
+        case "desktop": return "desktopcomputer"
+        default: return "laptopcomputer"
+        }
+    }
+
+    func direction(incoming: Bool, korean: Bool) -> String {
+        let source = korean ? "이 Mac" : "This Mac"
+        let target: String
+        switch platform {
+        case "ios": target = deviceType == "tablet" ? "iPad" : deviceType == "phone" ? "iPhone" : "iOS"
+        case "android": target = deviceType == "tablet" ? (korean ? "태블릿" : "Tablet") :
+            deviceType == "phone" ? (korean ? "폰" : "Phone") : "Android"
+        case "macos": target = "Mac"
+        case "windows": target = "Windows"
+        case "linux": target = "Linux"
+        default: target = korean ? "다른 기기" : "Device"
+        }
+        if incoming { return "\(target) → \(source)" }
+        return "\(source) → \(target)" + (viewOnly ? (korean ? " · 보기 전용" : " · View only") : "")
+    }
 
     var primaryLAN: LANInterface? { lan.first }
     var canWake: Bool { !lan.isEmpty }
@@ -23,6 +50,8 @@ struct DesktopPeer: Sendable, Equatable {
         networkPath: String? = nil,
         viewing: Bool = false,
         deviceType: String? = nil,
+        platform: String? = nil,
+        viewOnly: Bool = false,
         url: URL? = nil,
         lan: [LANInterface] = [],
         lastSeen: Date? = nil
@@ -34,6 +63,8 @@ struct DesktopPeer: Sendable, Equatable {
         self.networkPath = networkPath
         self.viewing = viewing
         self.deviceType = deviceType
+        self.platform = platform?.lowercased()
+        self.viewOnly = viewOnly || platform?.lowercased() == "ios"
         self.url = url
         self.lan = lan
         self.lastSeen = lastSeen
@@ -105,10 +136,12 @@ enum PeerDiscovery {
               let name = dict["name"] as? String else { return nil }
         let viewing = JSONObject.bool(dict, "viewing") ?? false
         let deviceType = dict["deviceType"] as? String
+        let platform = (dict["platform"] as? String ?? node.OS).lowercased()
+        let viewOnly = JSONObject.bool(dict, "viewOnly") ?? (platform == "android" || platform == "ios")
         let lan = ((dict["lan"] as? [[String: Any]]) ?? []).compactMap(LANInterface.init(dictionary:))
         return DesktopPeer(id: node.ID, name: name, available: true,
                            latencyMs: latencyMs, networkPath: node.activeNetworkPath,
-                           viewing: viewing, deviceType: deviceType, url: url,
+                           viewing: viewing, deviceType: deviceType, platform: platform, viewOnly: viewOnly, url: url,
                            lan: lan.isEmpty ? (cached?.lan ?? []) : lan)
     }
 
@@ -184,7 +217,7 @@ enum PeerDiscovery {
             guard peer.available, let node = latestByID[peer.id] else { return peer }
             return DesktopPeer(id: peer.id, name: peer.name, available: true,
                                latencyMs: peer.latencyMs, networkPath: node.activeNetworkPath ?? peer.networkPath,
-                               viewing: peer.viewing, deviceType: peer.deviceType, url: peer.url ?? node.url,
+                               viewing: peer.viewing, deviceType: peer.deviceType, platform: peer.platform, viewOnly: peer.viewOnly, url: peer.url ?? node.url,
                                lan: peer.lan)
         })
         WakeOnLAN.cacheOnlinePeers(finalPeers, to: wolCacheURL)
@@ -272,7 +305,7 @@ enum PeerDiscovery {
                                             finalPeer = DesktopPeer(id: peer.id, name: peer.name, available: true,
                                                                     latencyMs: warmMs, networkPath: peer.networkPath,
                                                                     viewing: peer.viewing, deviceType: peer.deviceType,
-                                                                    url: peer.url, lan: peer.lan)
+                                                                    platform: peer.platform, viewOnly: peer.viewOnly, url: peer.url, lan: peer.lan)
                                         }
                                         record(finalPeer)
                                         group.leave()

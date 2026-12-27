@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.5, 27 December 2026
+
+The connection list and login UI distinguish the device operating the viewer from the host sharing its screen. Mobile hosts publish a display name, device kind and existing permission mode through their private, same-owner device endpoint. The change does not rename Tailscale nodes. Android adds local aliases and a sharing indicator on the device list. Apple, Windows and Linux clients display connection direction and role.
+
 ## Alpha Remote 1.3.4 for Android and iOS, 27 December 2026
 
 The mobile host uses the embedded node's Tailscale certificate provider and Go's TLS listener over the node's private network. It validates the device name and trust chain before screen sharing. The test fixture also runs on Android ARM64.

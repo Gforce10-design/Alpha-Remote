@@ -5,6 +5,55 @@ import { formatNetworkPath } from './panels.js';
 
 export const $ = (id) => document.getElementById(id);
 
+export function viewerRole(client, ko) {
+  const agent = client.userAgent || '';
+  if (/iPad/i.test(agent) || (/Mac/i.test(client.platform || '') && client.maxTouchPoints > 1))
+    return ko ? '이 iPad' : 'This iPad';
+  if (/iPhone|iPod/i.test(agent)) return ko ? '이 iPhone' : 'This iPhone';
+  if (/Android/i.test(agent)) return ko ? '이 Android' : 'This Android';
+  if (/Mac/i.test(agent)) return ko ? '이 Mac' : 'This Mac';
+  if (/Windows|Linux/i.test(agent)) return ko ? '이 PC' : 'This PC';
+  return ko ? '이 기기' : 'This device';
+}
+
+export function displayLabel(value) {
+  if (typeof value !== 'string') return '';
+  return Array.from(value.replace(/[\p{Cc}\p{Cf}\s]+/gu,' ').trim()).slice(0, 48).join('');
+}
+
+// Directions always run from the viewer to the remote screen. The origin
+// stays visible independently of any customized display name.
+function showAuthRoute(ko) {
+  const route = $('authRoute');
+  if (!route) return;
+  const fallback = location.hostname.split('.')[0];
+  const hint = displayLabel(route.dataset.source);
+  const source = hint === '이 폰' ? (ko ? hint : 'This phone')
+    : hint === '이 태블릿' ? (ko ? hint : 'This tablet') : viewerRole(navigator, ko);
+  const render = (name, viewOnly, known) => {
+    $('authSource').textContent = source;
+    $('authTarget').textContent = name || fallback;
+    $('authMode').textContent = viewOnly
+      ? (ko ? '보기 전용 · 입력할 수 없음' : 'View only · input disabled')
+      : known ? (ko ? '원격 제어' : 'Remote control') : (ko ? '원격 기기에 연결' : 'Connect to remote device');
+    route.dataset.readOnly = String(viewOnly);
+    route.hidden = false;
+  };
+  const label = displayLabel(route.dataset.target);
+  render(label, route.dataset.readOnly === 'true', !!label);
+  // The Android viewer already received this metadata during discovery.
+  // Direct URLs and desktop browsers can also identify the signed-in target.
+  if (label || location.protocol !== 'https:') return;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 3500);
+  fetch('/api/device', {credentials:'omit',cache:'no-store',redirect:'error',signal:stop.signal})
+    .then(r => r.ok ? r.json() : null).then(d => {
+      if (d?.service !== 'alpharemote' || !d.ready || $('authForm').hidden) return;
+      const read = d.platform === 'ios' || d.viewOnly === true || (d.platform === 'android' && d.viewOnly !== false);
+      render(displayLabel(d.name), read, true);
+    }).catch(() => {}).finally(() => clearTimeout(timer));
+}
+
 const redactToken = (s) => String(s ?? '').replace(/\btoken=[^\s&'"`,;)\]]+/gi, 'token=<redacted>');
 
 const TOUCH_CURSORS = {
@@ -650,6 +699,7 @@ export function initOverlay({
     $('reconnect').hidden = true;
     $('authForm').hidden = false;
     $('authHost').textContent = location.host;
+    showAuthRoute(ko);
     $('loginTime').hidden = $('loginHint').hidden = !passwordMode;
     $('loginTimeLabel').textContent = ko ? '로그인 유지 시간' : 'Stay signed in';
     $('loginHint').textContent = ko ? '백그라운드 시간도 포함합니다. 앱이나 탭을 닫으면 다시 로그인합니다.'

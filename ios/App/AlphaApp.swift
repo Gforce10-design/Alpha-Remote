@@ -13,6 +13,9 @@ struct Home: View {
     @State private var manual=""
     @State private var invalid=false
     @State private var sharing=false
+    @AppStorage("alpha.localName") private var displayName=""
+    @State private var nameEntry=""
+    @State private var editingName=false
     @Environment(\.scenePhase) private var phase
     var body: some View {
         NavigationStack {
@@ -23,10 +26,22 @@ struct Home: View {
                             .frame(width:54,height:54).foregroundStyle(.mint).background(Color(red:0.08,green:0.19,blue:0.36),in:RoundedRectangle(cornerRadius:14))
                         Text("Alpha Remote").font(.title2.bold())
                     }.padding(.top,32)
-                    Text("내 기기에 연결").font(.largeTitle.bold())
-                    Text("같은 Tailscale 계정에서 공유 중인 기기를 선택하세요.").foregroundStyle(.secondary)
                     HStack {
-                        Text("연결 가능한 기기").font(.headline)
+                        VStack(alignment:.leading,spacing:5) {
+                            Text("조작하는 기기  ·  \(Computer.sourceKind)").font(.subheadline).foregroundStyle(.cyan)
+                            Text(displayName.isEmpty ? Computer.localName : displayName).font(.title3.bold())
+                        }
+                        Spacer()
+                        Button("이름 변경") {nameEntry=displayName; editingName=true}.font(.subheadline)
+                    }.padding().background(Color(red:0.07,green:0.15,blue:0.25),in:RoundedRectangle(cornerRadius:16))
+                    .alert("이 기기의 표시 이름",isPresented:$editingName) {
+                        TextField("기본 이름",text:$nameEntry)
+                        Button("저장") {displayName=Computer.label(nameEntry)}
+                        Button("기본 이름") {displayName=""}
+                        Button("취소",role:.cancel) {}
+                    } message: {Text("화면을 공유할 때 같은 계정의 기기에 표시됩니다. Tailscale 주소는 그대로 유지됩니다.")}
+                    HStack {
+                        Text("연결 가능한 기기 \(search.computers.count)대").font(.headline)
                         Spacer()
                         Button("새로고침") {search.start()}
                     }
@@ -37,12 +52,18 @@ struct Home: View {
                     ForEach(search.computers) { device in
                         Button {destination=device} label: {
                             HStack {
-                                Image(systemName:["android","ios"].contains(device.platform) ? "iphone" : "desktopcomputer")
-                                VStack(alignment:.leading) {
+                                Image(systemName:device.symbol).foregroundStyle(.cyan).frame(width:32)
+                                VStack(alignment:.leading,spacing:5) {
                                     Text(device.name).font(.headline)
-                                    Text(device.origin.host ?? "").font(.caption).foregroundStyle(.secondary)
+                                    Text("\(Computer.sourceKind) → \(device.kind)").font(.subheadline).foregroundStyle(.secondary)
+                                    if search.computers.filter({$0.name == device.name}).count > 1 {
+                                        Text(String(device.origin.host?.split(separator:".").first ?? ""))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                                 Spacer()
+                                Text(device.readOnly ? "보기 전용" : "제어하기").font(.caption.bold())
+                                    .foregroundStyle(device.readOnly ? Color.orange : Color.mint)
                                 Image(systemName:"chevron.right")
                             }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:14))
                         }.buttonStyle(.plain)
@@ -60,7 +81,7 @@ struct Home: View {
                         .buttonStyle(.borderedProminent).controlSize(.large)
                     }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:15))
                     Button {sharing=true} label: {
-                        Label("이 기기 화면 공유",systemImage:"rectangle.on.rectangle")
+                        Label("\(Computer.sourceKind) 화면 공유 · 보기 전용",systemImage:"rectangle.on.rectangle")
                             .frame(maxWidth:.infinity)
                     }.buttonStyle(.bordered).controlSize(.large)
                     Label("원격 화면에서 단축키 버튼을 누르면 기기에 맞는 키 조합을 보낼 수 있습니다.",systemImage:"keyboard")
@@ -92,7 +113,11 @@ struct Connection: View {
     var body:some View {
         VStack(spacing:0){
             HStack {
-                Text(device.origin.host ?? "Alpha Remote").lineLimit(1).font(.caption)
+                VStack(alignment:.leading,spacing:2) {
+                    Text("\(Computer.sourceKind) → \(device.name)").font(.subheadline.bold()).lineLimit(1)
+                    Text(device.readOnly ? "보기 전용" : device.origin.host ?? "Alpha Remote")
+                        .lineLimit(1).font(.caption2).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("연결 종료"){confirm=true}.tint(.orange)
             }.padding(.horizontal,16).frame(height:44)

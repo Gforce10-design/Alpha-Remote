@@ -172,7 +172,7 @@ float measureTextWidth(const std::wstring &text, IDWriteTextFormat *fmt);
 void updateQrFont(HWND popup);
 ComPtr<ID2D1StrokeStyle> roundStroke();
 void drawBrandIcon(float x, float y, float w, float h);
-void drawLaptopTile(float x, float y, float w, float h, float radius, bool connectedTint = false, bool isDesktop = false);
+void drawLaptopTile(float x, float y, float w, float h, float radius, bool connectedTint = false, bool isDesktop = false, int mobileKind = 0);
 void drawLinkIcon(float cx, float cy, COLORREF color);
 void drawCheckIcon(float cx, float cy, COLORREF color);
 void drawArrowUpRight(float cx, float cy, COLORREF color);

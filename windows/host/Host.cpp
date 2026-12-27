@@ -324,6 +324,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                    .set("os", p.os)
                    .set("url", p.url.empty() ? (p.dns.empty() ? std::string() : ("https://" + p.dns + ":7443")) : p.url)
                    .set("deviceType", p.deviceType.empty() ? "laptop" : p.deviceType)
+                   .set("viewOnly", p.viewOnly)
                    .set("available", p.available)
                    .set("canWake", !p.lan.empty())
                    .set("viewing", p.viewing);

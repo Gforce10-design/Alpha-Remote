@@ -5,6 +5,15 @@
         android:orientation="vertical" android:padding="28dp" android:gravity="center_vertical">
         <TextView style="@style/Caption" android:text="@string/share_title" android:textSize="27sp"
             android:textColor="#F4F7FE" android:textStyle="bold" android:layout_marginBottom="14dp"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginBottom="16dp"
+            android:background="@drawable/device_local" android:padding="16dp">
+            <TextView android:id="@+id/shareDirection" style="@style/Caption" android:textColor="#A3D5FF" android:textSize="15sp"/>
+            <TextView android:id="@+id/shareDevice" style="@style/Caption" android:textColor="#F4F8FF" android:textStyle="bold"
+                android:layout_marginTop="4dp" android:textSize="20sp"/>
+            <TextView style="@style/Caption" android:textSize="13sp" android:layout_marginTop="2dp"
+                android:text="@string/share_public_name"/>
+        </LinearLayout>
         <TextView android:id="@+id/shareState" style="@style/Caption" android:text="@string/share_intro" android:layout_marginBottom="16dp"/>
         <EditText android:id="@+id/sharePass" android:inputType="textPassword" android:importantForAutofill="no"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/session_secret"

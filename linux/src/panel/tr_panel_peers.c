@@ -135,6 +135,17 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
         dst->viewing = viewing;
         dst->is_relayed = (m->ts_peer.cur_addr[0] == '\0' && m->ts_peer.relay[0] != '\0');
         dst->is_desktop = (strcasecmp(dev_type, "laptop") != 0);
+        const char *platform = tr_jv_str(tr_jv_get(root, "platform"), m->ts_peer.os);
+        bool ios = strcasecmp(platform, "ios") == 0;
+        bool android = strcasecmp(platform, "android") == 0;
+        dst->view_only = ios || tr_jv_bool(tr_jv_get(root, "viewOnly"), android);
+        dst->mobile_kind = !strcmp(dev_type, "tablet") ? 2 :
+            (android || ios || !strcmp(dev_type, "phone") || !strcmp(dev_type, "mobile")) ? 1 : 0;
+        const char *label = ios ? (!strcmp(dev_type, "tablet") ? "iPad" : !strcmp(dev_type, "phone") ? "iPhone" : "iOS") :
+            android ? (!strcmp(dev_type, "tablet") ? "Tablet" : !strcmp(dev_type, "phone") ? "Phone" : "Android") :
+            !strcasecmp(platform,"macos") ? "Mac" : !strcasecmp(platform,"windows") ? "Windows" :
+            !strcasecmp(platform,"linux") ? "Linux" : "Device";
+        snprintf(dst->device_label, sizeof(dst->device_label), "%s", label);
         dst->latency_ms = it->latency_ms;
         dst->last_seen_epoch = m->ts_peer.last_seen_epoch;
         any_online = true;

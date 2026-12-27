@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
@@ -35,12 +37,45 @@ type host struct {
 	server              *http.Server
 	viewer              *mobileSession
 	platform, authority string
+	identity            deviceIdentity
 	width, height       int
 	control, active     bool
 	pending             []action
 	owner               func(string) bool
 	ctx                 context.Context
 	cancel              context.CancelFunc
+}
+
+type deviceIdentity struct {
+	name, kind string
+}
+
+func mobileIdentity(label string, tablet bool) deviceIdentity {
+	kind := "phone"
+	if tablet {
+		kind = "tablet"
+	}
+	if !utf8.ValidString(label) {
+		return deviceIdentity{kind: kind}
+	}
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.IsSpace(r) {
+			return ' '
+		}
+		return r
+	}, label)
+	chars := []rune(strings.Join(strings.Fields(clean), " "))
+	if len(chars) > 48 {
+		chars = chars[:48]
+	}
+	return deviceIdentity{strings.TrimSpace(string(chars)), kind}
+}
+
+func (h *host) deviceType() string {
+	if h.identity.kind == "tablet" || h.identity.kind == "phone" {
+		return h.identity.kind
+	}
+	return "mobile"
 }
 
 func randomID() string {
@@ -170,7 +205,7 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "GET" && route == "/api/device" {
 		reply(w, map[string]any{"service": "alpharemote", "name": h.platformName(), "platform": h.platform,
-			"ready": true, "deviceType": "mobile", "viewing": false, "viewOnly": !h.control})
+			"ready": true, "deviceType": h.deviceType(), "viewing": false, "viewOnly": !h.control})
 		return
 	}
 	if route == "/api/control-state" {
@@ -200,7 +235,7 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" && route == "/api/status" {
-		reply(w, map[string]any{"name": h.platformName(), "platform": h.platform, "screenRecording": true,
+		reply(w, map[string]any{"name": h.platformName(), "platform": h.platform, "deviceType": h.deviceType(), "screenRecording": true,
 			"accessibility": h.control, "audioAvailable": false, "viewOnly": !h.control,
 			"displayModes": false, "virtualDisplays": false, "sameDevice": false, "codecs": []string{"H264"},
 			"displays": []map[string]any{{"id": "screen", "name": h.platformName(), "width": width, "height": height,
@@ -246,6 +281,9 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 func (h *host) platformName() string {
+	if h.identity.name != "" {
+		return h.identity.name
+	}
 	name := strings.Split(h.authority, ".")[0]
 	if h.platform == "ios" {
 		return "iPhone / iPad · " + name
@@ -253,7 +291,7 @@ func (h *host) platformName() string {
 	return "Android · " + name
 }
 
-func newHost(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Certificate, platform string, password []byte, w, height int, control bool) (*host, error) {
+func newHost(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Certificate, platform string, identity deviceIdentity, password []byte, w, height int, control bool) (*host, error) {
 	if state == nil || state.Self == nil || state.Self.UserID == 0 || w <= 0 || height <= 0 {
 		return nil, errors.New("not ready")
 	}
@@ -311,7 +349,7 @@ func newHost(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Cer
 		},
 	})
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &host{auth: authentication, api: api, mux: mux, platform: platform, authority: name + ":7443", width: w,
+	h := &host{auth: authentication, api: api, mux: mux, platform: platform, identity: identity, authority: name + ":7443", width: w,
 		height: height, control: control && platform == "android", active: true, ctx: ctx, cancel: cancel}
 	h.owner = func(addr string) bool {
 		c, stop := context.WithTimeout(ctx, 3*time.Second)

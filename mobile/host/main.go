@@ -25,6 +25,7 @@ type instance struct {
 	sync.Mutex
 	net         *tsnet.Server
 	platform    string
+	identity    deviceIdentity
 	state       *ipnstate.Status
 	certificate *tls.Certificate
 	link        string
@@ -155,6 +156,23 @@ func AlphaLink() *C.char {
 	return C.CString("")
 }
 
+// Display metadata is independent of the Tailscale node name and certificate.
+// Only an explicit display label and the form factor are provided by native UI.
+//
+//export AlphaIdentity
+func AlphaIdentity(data unsafe.Pointer, length, tablet C.int) {
+	d := currentInstance()
+	if d == nil || data == nil || length < 1 || length > 384 {
+		return
+	}
+	label := string(C.GoBytes(data, length))
+	d.Lock()
+	defer d.Unlock()
+	if d.share == nil {
+		d.identity = mobileIdentity(label, tablet != 0)
+	}
+}
+
 //export AlphaShare
 func AlphaShare(data unsafe.Pointer, length, w, h, control C.int) C.int {
 	d := currentInstance()
@@ -168,7 +186,7 @@ func AlphaShare(data unsafe.Pointer, length, w, h, control C.int) C.int {
 	if d.phase != "ready" || d.share != nil {
 		return 0
 	}
-	share, err := newHost(d.net, d.state, d.certificate, d.platform, secret, int(w), int(h), control != 0)
+	share, err := newHost(d.net, d.state, d.certificate, d.platform, d.identity, secret, int(w), int(h), control != 0)
 	if err != nil {
 		return 0
 	}

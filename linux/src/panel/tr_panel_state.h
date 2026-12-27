@@ -31,6 +31,9 @@ typedef struct {
     bool is_relayed;
     bool can_wake;
     bool is_desktop;
+    bool view_only;
+    int mobile_kind; /* 1 handset, 2 tablet, 0 desktop/laptop */
+    char device_label[20];
     int latency_ms; /* < 0 if unknown */
     int probe_misses;
     int64_t last_seen_epoch;

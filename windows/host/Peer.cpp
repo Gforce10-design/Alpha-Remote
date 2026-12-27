@@ -102,9 +102,12 @@ std::vector<TailnetPeer> availableDesktops(
             out.id = peer.id.empty() ? peer.dns : peer.id;
             out.name = response.root().str("name", peer.dns);
             out.dns = peer.dns;
-            out.os = peer.os;
             out.url = "https://" + peer.dns + ":7443";
-            out.deviceType = response.root().str("deviceType", "laptop") == "desktop" ? "desktop" : "laptop";
+            out.deviceType = response.root().str("deviceType", "laptop");
+            if (out.deviceType != "desktop" && out.deviceType != "phone" && out.deviceType != "tablet" &&
+                out.deviceType != "mobile") out.deviceType = "laptop";
+            out.os = response.root().str("platform", peer.os);
+            out.viewOnly = out.os == "ios" || out.os == "iOS" || response.root().boolean("viewOnly",out.os == "android");
             out.available = true;
             out.viewing = viewing;
             out.latencyMs = std::max(1, static_cast<int>(std::lround(elapsedMs)));

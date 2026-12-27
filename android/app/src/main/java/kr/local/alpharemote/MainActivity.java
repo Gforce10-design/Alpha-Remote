@@ -25,10 +25,10 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.CheckBox;
 import android.widget.Button;
-import android.widget.LinearLayout;
 import java.util.List;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.IOException;
@@ -52,6 +52,18 @@ public final class MainActivity extends ComponentActivity {
     private boolean manual;
     private int homeDensity;
     private float homeFontScale;
+    private DeviceList deviceList;
+    private String destination = "";
+    private boolean showingShare;
+    private final Runnable shareCheck = new Runnable() {
+        @Override public void run() {
+            if (!started || viewer != null) return;
+            if (showingShare != ScreenShareService.running) {
+                renderIdentity();
+                refreshDiscovery();
+            } else if (showingShare) root.postDelayed(this,800);
+        }
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -90,17 +102,36 @@ public final class MainActivity extends ComponentActivity {
         if (home != null) {
             text = ((EditText)home.findViewById(R.id.address)).getText().toString();
             checked = ((CheckBox)home.findViewById(R.id.remember)).isChecked();
+            deviceList.reset();
             root.removeView(home);
         }
         home = getLayoutInflater().inflate(R.layout.home, root, false);
         home.setVisibility(viewer == null ? View.VISIBLE : View.GONE);
         root.addView(home, 0);
+        deviceList = new DeviceList(home,this::open,this::refreshDiscovery);
         // Keep the address form readable when a DeX window moves between displays.
         home.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             float scale = getResources().getDisplayMetrics().density;
-            int gutter = Math.max(Math.round(22 * scale), (r - l - Math.round(440 * scale)) / 2);
-            View form = v.findViewById(R.id.form);
-            form.setPadding(gutter, form.getPaddingTop(), gutter, form.getPaddingBottom());
+            boolean wide = r - l >= 840 * scale && getResources().getConfiguration().fontScale <= 1.35f;
+            int gutter = Math.max(Math.round((wide ? 26 : 16) * scale),
+                (r - l - Math.round((wide ? 960 : 500) * scale)) / 2);
+            LinearLayout form = v.findViewById(R.id.form);
+            if (form.getPaddingLeft() != gutter) {
+                form.setPadding(gutter, form.getPaddingTop(), gutter, form.getPaddingBottom());
+            }
+            LinearLayout columns=v.findViewById(R.id.deviceColumns);
+            int orientation=wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL;
+            if (columns.getOrientation() == orientation) return;
+            columns.setOrientation(orientation);
+            LinearLayout left=v.findViewById(R.id.controlPane);
+            LinearLayout right=v.findViewById(R.id.targetsPane);
+            View tools=v.findViewById(R.id.toolsPane);
+            ((LinearLayout)tools.getParent()).removeView(tools);
+            (wide ? left : form).addView(tools);
+            left.setLayoutParams(new LinearLayout.LayoutParams(wide ? 0 : -1,-2,wide ? 0.39f : 0));
+            LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(wide ? 0 : -1,-2,wide ? 0.61f : 0);
+            if (wide) row.setMarginStart(Math.round(32 * scale));
+            right.setLayoutParams(row);
         });
         EditText address = findViewById(R.id.address);
         CheckBox remember = findViewById(R.id.remember);
@@ -136,15 +167,50 @@ public final class MainActivity extends ComponentActivity {
             if (manual) address.requestFocus();
         });
         home.findViewById(R.id.refresh).setOnClickListener(v -> refreshDiscovery());
+        home.findViewById(R.id.editLocal).setOnClickListener(v -> DeviceLabels.rename(this,null,() -> {
+            renderIdentity();
+            refreshDiscovery();
+        }));
+        home.findViewById(R.id.stopSharing).setOnClickListener(v -> {
+            if (!ScreenShareService.running) return;
+            v.setEnabled(false);
+            ((TextView)home.findViewById(R.id.sharingInfo)).setText(R.string.stopping);
+            stopService(new Intent(this,ScreenShareService.class));
+        });
+        renderIdentity();
         if (started && viewer == null) refreshDiscovery();
         findViewById(R.id.share).setOnClickListener(v -> startActivity(new Intent(this,ShareActivity.class)));
         findViewById(R.id.practice).setOnClickListener(v -> open(ViewerClient.PRACTICE));
         findViewById(R.id.source).setOnClickListener(v -> saveSource());
     }
 
+    private void renderIdentity() {
+        showingShare = ScreenShareService.running;
+        renderSharing(showingShare,ScreenShareService.controlling);
+        root.removeCallbacks(shareCheck);
+        if (started && showingShare && viewer == null) root.postDelayed(shareCheck,800);
+    }
+
+    // Render the status without starting capture or opening any connections.
+    void renderSharing(boolean sharing, boolean touch) {
+        String role = DeviceLabels.role(this);
+        ((TextView)home.findViewById(R.id.localRole)).setText(getString(
+            sharing ? R.string.local_sharing_role : R.string.local_role,role));
+        ((TextView)home.findViewById(R.id.localName)).setText(DeviceLabels.local(this));
+        home.findViewById(R.id.editLocal).setVisibility(sharing ? View.GONE : View.VISIBLE);
+        ((TextView)home.findViewById(R.id.shareGuide)).setText(getString(R.string.local_share,role));
+        home.findViewById(R.id.shareGuide).setVisibility(sharing ? View.GONE : View.VISIBLE);
+        home.findViewById(R.id.sharingBanner).setVisibility(sharing ? View.VISIBLE : View.GONE);
+        home.findViewById(R.id.stopSharing).setEnabled(true);
+        ((TextView)home.findViewById(R.id.sharingInfo)).setText(getString(R.string.local_active,role,
+            getString(touch ? R.string.touch_mode : R.string.watch_mode)));
+        ((Button)home.findViewById(R.id.share)).setText(sharing ? R.string.local_manage : R.string.share_title);
+    }
+
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        renderIdentity();
         if (viewer != null && !practicing) {
             viewer.onResume();
             viewer.evaluateJavascript("window.dispatchEvent(new Event('alpha-resumed'))",null);
@@ -153,56 +219,36 @@ public final class MainActivity extends ComponentActivity {
     }
     @Override protected void onStop() {
         started = false;
+        root.removeCallbacks(shareCheck);
         stopDiscovery();
         if (viewer != null && !practicing) viewer.onPause();
         super.onStop();
     }
-    private void stopDiscovery() {
+    void stopDiscovery() {
         if (discovery != null) discovery.close();
         discovery = null;
     }
     private void refreshDiscovery() {
         stopDiscovery();
         if (!started || viewer != null || isFinishing()) return;
+        deviceList.reset();
         renderHosts(true, java.util.Collections.emptyList());
         discovery = new HostDiscovery(this, this::renderHosts);
         discovery.start();
     }
     void renderHosts(boolean vpn, List<HostDiscovery.Computer> devices) {
-        LinearLayout list = home.findViewById(R.id.devices);
-        TextView status = home.findViewById(R.id.discoveryState);
-        list.removeAllViews();
-        if (devices.isEmpty()) {
-            int message = vpn ? R.string.scanning : R.string.no_vpn;
-            if (!status.getText().toString().equals(getString(R.string.scan_empty)) || !vpn) status.setText(message);
-            HostDiscovery source = discovery;
-            if (vpn && source != null) status.postDelayed(() -> {
-                if (source == discovery && list.getChildCount() == 0 &&
-                    status.getText().toString().equals(getString(R.string.scanning))) status.setText(R.string.scan_empty);
-            }, 15000);
-            return;
-        }
-        status.setText(getString(R.string.found, devices.size()));
-        int gap = Math.round(12 * getResources().getDisplayMetrics().density);
-        for (HostDiscovery.Computer device : devices) {
-            Button row = new Button(this);
-            String os = switch (device.platform()) { case "macos" -> "Mac"; case "windows" -> "Windows"; case "android" -> "Android"; case "ios" -> "iOS · 보기 전용"; default -> "Linux"; };
-            row.setText(getString(R.string.device_label,device.name(),os,device.address().getHost()));
-            row.setTextColor(0xffecf5ff);
-            row.setAllCaps(false);
-            row.setBackgroundResource(R.drawable.host_entry);
-            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            row.setPadding(gap*2,gap,gap*2,gap);
-            row.setOnClickListener(v -> open(device.address()));
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
-            size.bottomMargin = gap;
-            list.addView(row,size);
-        }
+        URI own = ScreenShareService.running ? HostAddress.parse(ShareEngine.link()) : null;
+        deviceList.render(vpn, devices, own);
+    }
+
+    private void open(URI origin) {
+        open(origin, "", false);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private void open(URI origin) {
+    private void open(URI origin, String name, boolean readOnly) {
         if (viewer != null) return;
+        destination = name.isEmpty() ? DeviceLabels.shortHost(origin) : name;
         stopDiscovery();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
         practicing = origin.equals(ViewerClient.PRACTICE);
@@ -222,7 +268,8 @@ public final class MainActivity extends ComponentActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
-        web.setWebViewClient(new ViewerClient(getAssets(), origin, this::saveSource));
+        web.setWebViewClient(new ViewerClient(getAssets(), origin, this::saveSource,
+            DeviceLabels.role(this), name, readOnly));
         if (!practicing) files.attach(web, origin);
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView from,
@@ -272,7 +319,7 @@ public final class MainActivity extends ComponentActivity {
             if (viewer != active || isFinishing() || "true".equals(dismissed)) return;
             if (practicing) { disconnect(); return; }
             new AlertDialog.Builder(this).setTitle(R.string.quit)
-                .setMessage(R.string.quit_detail)
+                .setMessage(getString(R.string.quit_target,destination))
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.leave, (dialog, which) -> disconnect()).show();
         });
@@ -288,6 +335,7 @@ public final class MainActivity extends ComponentActivity {
         root.removeView(old);
         root.postDelayed(old::destroy, 700);
         home.setVisibility(View.VISIBLE);
+        renderIdentity();
         home.findViewById(R.id.form).requestFocus();
         refreshDiscovery();
     }
@@ -301,6 +349,7 @@ public final class MainActivity extends ComponentActivity {
     }
     @Override protected void onDestroy() {
         started = false;
+        root.removeCallbacks(shareCheck);
         stopDiscovery();
         disconnect();
         files.shutdown();

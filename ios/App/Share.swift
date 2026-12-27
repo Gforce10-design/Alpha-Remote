@@ -94,7 +94,14 @@ final class Sharing:ObservableObject {
         var values=URLResourceValues();values.isExcludedFromBackup=true
         try? path.setResourceValues(values)
         let folder=directory.path
-        work.async {AlphaPrepare(folder,"ios")}
+        let tablet:Int32 = UIDevice.current.userInterfaceIdiom == .pad ? 1 : 0
+        let title=Computer.localName
+        work.async {
+            AlphaPrepare(folder,"ios")
+            var bytes=Data(title.utf8)
+            let count=Int32(bytes.count)
+            bytes.withUnsafeMutableBytes {AlphaIdentity($0.baseAddress,count,tablet)}
+        }
         timer=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in
             Task{@MainActor in self?.update()}
         }
@@ -193,6 +200,7 @@ struct ShareScreen:View {
         NavigationStack {
             Form {
                 Section("이 기기 화면 공유") {
+                    Text("다른 기기 → \(Computer.localName)").font(.headline)
                     Text("다른 기기에서 iPhone 또는 iPad 화면을 볼 수 있습니다. 터치 제어는 지원하지 않습니다.")
                     if #available(iOS 27.0,*) {
                         Text("시스템 화면 공유 선택기에서 공유 범위를 직접 선택하세요.").font(.footnote)

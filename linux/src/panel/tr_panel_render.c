@@ -151,7 +151,7 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, int scale,
         double badge_y = l->share_card.y + (double)TR_CARD_PAD;
         tr_panel_fill_stroke_rounded_rect(g, cr, badge_x, badge_y, 40.0, 40.0, 10.0,
                                           pal->accent_bg, tr_panel_rgba_make(0, 0, 0, 0), 0.0);
-        tr_panel_draw_icon_device(g, cr, badge_x + 20.0, badge_y + 20.0, true, pal->accent_icon);
+        tr_panel_draw_icon_device(g, cr, badge_x + 20.0, badge_y + 20.0, true, 0, pal->accent_icon);
 
         double text_x = badge_x + 52.0;
         double text_w = l->qr_badge.x - text_x - 14.0;
@@ -337,7 +337,7 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, int scale,
             tr_panel_fill_stroke_rounded_rect(g, cr, tile_x, tile_y, 34.0, 34.0, 9.0,
                                               peer->online ? pal->accent_bg : tr_panel_rgba_with_alpha(pal->fg, 0.05),
                                               tr_panel_rgba_make(0, 0, 0, 0), 0.0);
-            tr_panel_draw_icon_device(g, cr, tile_x + 17.0, tile_y + 17.0, peer->is_desktop,
+            tr_panel_draw_icon_device(g, cr, tile_x + 17.0, tile_y + 17.0, peer->is_desktop, peer->mobile_kind,
                                       peer->online ? pal->accent_icon : pal->fg_muted);
 
             bool has_action = peer->online || peer->can_wake;
@@ -376,16 +376,20 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, int scale,
                 tr_panel_draw_signal_bars(g, cr, text_x, row.y + 42.5, bars,
                                           bar_col, tr_panel_rgba_with_alpha(pal->fg, 0.18));
 
-                char sub[96];
+                char channel[96];
                 if (peer->latency_ms >= 0 && peer->is_relayed && peer->relay[0]) {
-                    snprintf(sub, sizeof(sub), "%d ms · DERP (%s)", peer->latency_ms, peer->relay);
+                    snprintf(channel, sizeof(channel), "%d ms · DERP (%s)", peer->latency_ms, peer->relay);
                 } else if (peer->latency_ms >= 0) {
-                    snprintf(sub, sizeof(sub), "%d ms", peer->latency_ms);
+                    snprintf(channel, sizeof(channel), "%d ms", peer->latency_ms);
                 } else if (peer->is_relayed && peer->relay[0]) {
-                    snprintf(sub, sizeof(sub), "DERP (%s)", peer->relay);
+                    snprintf(channel, sizeof(channel), "DERP (%s)", peer->relay);
                 } else {
-                    snprintf(sub, sizeof(sub), "Online");
+                    snprintf(channel, sizeof(channel), "Online");
                 }
+                char sub[176];
+                snprintf(sub, sizeof(sub), "This PC → %s%s · %s",
+                         peer->device_label[0] ? peer->device_label : "Device",
+                         peer->view_only ? " · View only" : "", channel);
                 double sub_x = text_x + 15.0;
                 double sub_avail = text_w - 15.0;
                 if (peer->is_relayed) {
@@ -422,7 +426,7 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, int scale,
 
             if (peer->online) {
                 bool connecting = (now_ms < peer->connecting_until_ms);
-                const char *plabel = connecting ? "Connecting..." : (peer->viewing ? "Show" : "Connect");
+                const char *plabel = connecting ? "Connecting..." : (peer->viewing ? "Show" : peer->view_only ? "View" : "Connect");
                 tr_panel_draw_secondary_btn(g, cr, btn, plabel, connecting, btn_hot, btn_prs, &f_pbtn, pal);
             } else if (peer->can_wake) {
                 bool waking = (now_ms < peer->waking_until_ms);

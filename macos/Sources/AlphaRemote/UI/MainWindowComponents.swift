@@ -555,7 +555,7 @@ final class PeerRow {
             ? String(peer.networkPath!.dropFirst(6)).trimmingCharacters(in: .whitespacesAndNewlines)
             : ""
         let relayTag = relayRegion.isEmpty ? "DERP" : "DERP (\(relayRegion))"
-        let baseSubtitle: String
+        var baseSubtitle: String
         if incoming {
             baseSubtitle = lang.t("devices.controlling")
         } else if !peer.available {
@@ -575,17 +575,21 @@ final class PeerRow {
         } else {
             baseSubtitle = isRelayed ? "" : lang.t("devices.online")
         }
+        let route = peer.direction(incoming: incoming, korean: lang.resolvedCode == "ko")
+        if peer.available {
+            baseSubtitle = [route, baseSubtitle].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         let relayText = baseSubtitle.isEmpty ? relayTag : "\(baseSubtitle) · \(relayTag)"
 
         badge.configure(
-            symbol: peer.deviceType == "desktop" ? "desktopcomputer" : "laptopcomputer",
+            symbol: peer.symbol,
             tone: peer.available ? .accent : .muted
         )
         nameLabel.stringValue = peer.name
         nameButton.isEnabled = peer.url != nil
         nameButton.pointingHandCursor = peer.url != nil
         nameButton.toolTip = peer.url?.absoluteString
-        nameButton.customAccessibilityLabel = peer.name
+        nameButton.customAccessibilityLabel = peer.available ? "\(peer.name), \(route)" : peer.name
 
         enum SubtitleMode { case status, relay, direct }
         let mode: SubtitleMode
@@ -627,6 +631,7 @@ final class PeerRow {
             lastStableWidthLang = lang.resolvedCode
             let allActionTitles = [
                 lang.t("devices.connect"),
+                lang.t("devices.watch"),
                 lang.t("devices.show"),
                 lang.t("devices.wake")
             ]
@@ -643,7 +648,7 @@ final class PeerRow {
         if peer.available {
             connectButton.variant = isViewing ? .secondary : .primary
             connectButton.configure(
-                title: lang.t(isViewing ? "devices.show" : "devices.connect")
+                title: lang.t(isViewing ? "devices.show" : peer.viewOnly ? "devices.watch" : "devices.connect")
             )
             connectButton.isLoading = isConnecting
             connectButton.isEnabled = !isConnecting

@@ -220,7 +220,8 @@ static void drawControl(int id) {
 
         float iconSize = pxf(34.0f);
         float iconY = (float(bh) - iconSize) * 0.5f;
-        drawLaptopTile(pxf(14.0f), iconY, iconSize, iconSize, pxf(9.0f), isOffline, peer.deviceType == "desktop");
+        drawLaptopTile(pxf(14.0f), iconY, iconSize, iconSize, pxf(9.0f), isOffline, peer.deviceType == "desktop",
+            peer.deviceType == "tablet" ? 2 : (peer.deviceType == "phone" || peer.deviceType == "mobile") ? 1 : 0);
         float nameW = std::max(pxf(60.0f), textRight - pxf(72.0f));
         drawText(peer.name, fmtPeer.Get(), pxf(60.0f), pxf(8.0f), nameW, pxf(22.0f), ink);
         if (isCopied) {

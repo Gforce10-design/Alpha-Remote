@@ -131,7 +131,7 @@ func privateNetworkRoundTrip(t testing.TB) {
 		samples = androidPattern(t, path)
 		width, height = 1920, 1200
 	}
-	h, err := newHost(sender, state, readyCert, "android", secret, width, height, true)
+	h, err := newHost(sender, state, readyCert, "android", mobileIdentity("Galaxy Tab S10+", true), secret, width, height, true)
 	stopOn(err, "start-production-host")
 	defer h.close()
 	endpoint := "https://" + h.authority
@@ -172,11 +172,16 @@ func privateNetworkRoundTrip(t testing.TB) {
 	}
 	var advert struct {
 		Service, Platform string
+		Name, DeviceType  string
+		ViewOnly          bool
 		Ready             bool
 	}
 	send("GET", "/api/device", nil, 200, &advert)
 	if advert.Platform != "android" || advert.Service != "alpharemote" || !advert.Ready {
 		t.Fatal("incorrect host report")
+	}
+	if advert.Name != "Galaxy Tab S10+" || advert.DeviceType != "tablet" || advert.ViewOnly {
+		t.Fatal("incorrect device identity or access mode")
 	}
 	send("GET", "/api/status", nil, 401, nil)
 	send("POST", "/api/auth/password", secret, 200, &login)

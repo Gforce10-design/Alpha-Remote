@@ -315,7 +315,7 @@ void tr_panel_draw_checkbox(const tr_gfx_t *g, cairo_t *cr, tr_rect_t r,
 void tr_panel_draw_icon_refresh(const tr_gfx_t *g, cairo_t *cr,
                                 double cx, double cy, tr_rgba_t col);
 void tr_panel_draw_icon_device(const tr_gfx_t *g, cairo_t *cr,
-                               double cx, double cy, bool is_desktop, tr_rgba_t col);
+                               double cx, double cy, bool is_desktop, int mobile_kind, tr_rgba_t col);
 void tr_panel_draw_signal_bars(const tr_gfx_t *g, cairo_t *cr,
                                double x, double bottom_y,
                                int active_bars, tr_rgba_t active_col, tr_rgba_t inactive_col);

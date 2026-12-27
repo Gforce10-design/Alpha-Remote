@@ -423,7 +423,7 @@ final class HubViewModel {
             return DesktopPeer(
                 id: p.id, name: p.name, available: p.available,
                 latencyMs: p.latencyMs, networkPath: p.networkPath,
-                viewing: recent.viewing, deviceType: p.deviceType, url: p.url,
+                viewing: recent.viewing, deviceType: p.deviceType, platform: p.platform, viewOnly: p.viewOnly, url: p.url,
                 lan: p.lan, lastSeen: p.lastSeen
             )
         }
@@ -620,7 +620,7 @@ final class HubViewModel {
         peers[idx] = DesktopPeer(
             id: p.id, name: p.name, available: p.available,
             latencyMs: p.latencyMs, networkPath: p.networkPath,
-            viewing: viewing, deviceType: p.deviceType, url: p.url,
+            viewing: viewing, deviceType: p.deviceType, platform: p.platform, viewOnly: p.viewOnly, url: p.url,
             lan: p.lan, lastSeen: p.lastSeen
         )
         onPeersUpdated(peers)
