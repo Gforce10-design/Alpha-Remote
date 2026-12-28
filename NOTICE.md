@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.7, 28 December 2026
+
+The native device lists retain visible, same-owner Tailscale registrations and distinguish verified remote control, view-only sessions and unavailable devices. Mobile apps reuse their embedded Tailscale registration for a local status query independent of capture and certificate issuance. Favorites and recent selections are stored on the viewer.
+
 ## Alpha Remote 1.3.6, 28 December 2026
 
 Android clears the remote touch choice after each screen sharing request and after notification denial. Windows keeps the user session check separate from the file and stream checks. Regression tests cover WebView reloads, keyboard layouts, and Unicode file transfers.

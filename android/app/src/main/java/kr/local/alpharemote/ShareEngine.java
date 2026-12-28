@@ -8,6 +8,8 @@ final class ShareEngine {
     static { System.loadLibrary("alphahost"); System.loadLibrary("alphabridge"); }
     static final ExecutorService work = Executors.newSingleThreadExecutor();
     static native void prepare(String appFolder);
+    static native byte[] directory(String appFolder, String localIP, boolean interactive);
+    static native String directoryLogin();
     static native String phase();
     static native String link();
     static native void identity(byte[] label, boolean tablet);

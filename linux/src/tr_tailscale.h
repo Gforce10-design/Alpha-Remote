@@ -24,6 +24,8 @@ typedef struct {
     int64_t last_seen_epoch;
     bool online;
     bool same_owner;
+    bool online_known;
+    bool expired;
 } tr_ts_peer_t;
 
 typedef struct {
@@ -43,6 +45,8 @@ typedef struct {
 
 /* Query `tailscale status --json` and populate *out. Returns 0 if running, -1 otherwise. */
 int tr_tailscale_query(tr_ts_status_t *out, uint16_t https_port);
+/* Full same-owner directory, independent of the fixed transport/relay cache. Caller frees *items. */
+int tr_tailscale_owned(tr_ts_peer_t **items, size_t *count);
 
 int64_t tr_parse_rfc3339_utc(const char *s);
 

@@ -9,14 +9,16 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: ../macos/Sources/AlphaRemote/PeerIssue.swift
+      - path: ../macos/Sources/AlphaRemote/DeviceOrder.swift
       - path: ../mobile/host/static/source.zip
         buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Alpha Remote
         PRODUCT_BUNDLE_IDENTIFIER: kr.local.alpharemote
-        CURRENT_PROJECT_VERSION: 10
-        MARKETING_VERSION: 1.3.6
+        CURRENT_PROJECT_VERSION: 11
+        MARKETING_VERSION: 1.3.7
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: App/AlphaHost.h
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

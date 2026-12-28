@@ -11,6 +11,7 @@ import android.view.Display;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.net.URI;
@@ -83,6 +84,7 @@ final class DeviceLabels {
     }
 
     static String destination(Context context, HostDiscovery.Computer device) {
+        if (device.address() == null) return clean(device.name());
         String alias = clean(prefs(context).getString("alias:" + device.address(), ""));
         if (!alias.isEmpty()) return alias;
         String name = clean(device.name());
@@ -91,6 +93,19 @@ final class DeviceLabels {
             return remoteKind(device.platform(),device.deviceType());
         }
         return name;
+    }
+
+    static boolean favorite(Context context, HostDiscovery.Computer d) {
+        return prefs(context).getBoolean("star:"+d.id(),false);
+    }
+    static void opened(Context context,String id) {
+        prefs(context).edit().putLong("recent:"+id,System.currentTimeMillis()).apply();
+    }
+    static void prioritize(Context context,java.util.List<HostDiscovery.Computer> devices) {
+        SharedPreferences stored=prefs(context);
+        devices.sort((a,b) -> DeviceAvailability.compare(a.rank(),stored.getBoolean("star:"+a.id(),false),
+            stored.getLong("recent:"+a.id(),0),b.rank(),stored.getBoolean("star:"+b.id(),false),
+            stored.getLong("recent:"+b.id(),0)));
     }
 
     static void rename(Context context, HostDiscovery.Computer device, Runnable changed) {
@@ -117,6 +132,12 @@ final class DeviceLabels {
         entry.setHint(local ? model(Build.MODEL) : device.name());
         entry.setSelectAllOnFocus(true);
         group.addView(entry);
+        CheckBox pin = new CheckBox(context);
+        if (!local) {
+            pin.setText(R.string.favorite);
+            pin.setChecked(favorite(context,device));
+            group.addView(pin);
+        }
         new AlertDialog.Builder(context).setTitle(local ? "이 기기의 표시 이름" : "기기 정보와 별칭")
             .setView(group).setNegativeButton(R.string.cancel,null)
             .setNeutralButton("기본 이름", (dialog, which) -> {
@@ -124,6 +145,7 @@ final class DeviceLabels {
                 changed.run();
             })
             .setPositiveButton("저장",(dialog,which) -> {
+                if (!local) preferences.edit().putBoolean("star:"+device.id(),pin.isChecked()).apply();
                 String name = clean(entry.getText().toString());
                 if (name.isEmpty()) preferences.edit().remove(key).apply();
                 else preferences.edit().putString(key,name).apply();

@@ -24,18 +24,17 @@ PeerDiscovery discoverPeerLines() {
     }
     auto found = availableDesktops(res.net.peers);
     for (const auto& peer : found) {
-        if (peer.dns.empty()) continue;
         std::string name = peer.name.empty() ? peer.dns : peer.name;
         std::string meta;
         if (!peer.os.empty()) meta += peer.os + ", ";
-        meta += "online";
+        meta += peer.available ? (peer.viewOnly ? "online, view only" : "online, control available") : alpha_issue_label(peer.issue,false);
         std::string route = peer.networkPath;
         if (peer.latencyMs) {
             if (!route.empty()) route += " ";
             route += std::to_string(*peer.latencyMs) + "ms";
         }
         if (!route.empty()) meta += ", " + route;
-        out.lines.push_back(name + " (" + meta + "): https://" + peer.dns + ":7443");
+        out.lines.push_back(name + " (" + meta + ")" + (peer.available ? ": " + peer.url : std::string()));
     }
     return out;
 }

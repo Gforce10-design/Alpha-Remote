@@ -4,6 +4,26 @@
 #include "libalphahost.h"
 
 #define METHOD(name) Java_kr_local_alpharemote_ShareEngine_##name
+JNIEXPORT jbyteArray JNICALL METHOD(directory)(JNIEnv *env,jclass type,jstring folder,jstring localIP,jboolean interactive) {
+    const char *path=(*env)->GetStringUTFChars(env,folder,NULL);
+    if (!path) return NULL;
+    const char *ip=(*env)->GetStringUTFChars(env,localIP,NULL);
+    char *raw=ip?AlphaDirectory((char*)path,"android",(char*)ip,interactive?1:0):NULL;
+    if (ip) (*env)->ReleaseStringUTFChars(env,localIP,ip);
+    (*env)->ReleaseStringUTFChars(env,folder,path);
+    if (!raw) return NULL;
+    jsize n=(jsize)strlen(raw);
+    jbyteArray result=(*env)->NewByteArray(env,n);
+    if (result) (*env)->SetByteArrayRegion(env,result,0,n,(jbyte*)raw);
+    free(raw);
+    return result;
+}
+JNIEXPORT jstring JNICALL METHOD(directoryLogin)(JNIEnv *env,jclass type) {
+    char *value=AlphaDirectoryLogin();
+    jstring result=(*env)->NewStringUTF(env,value);
+    free(value);
+    return result;
+}
 JNIEXPORT void JNICALL METHOD(prepare)(JNIEnv *env,jclass type,jstring folder) {
     const char *path=(*env)->GetStringUTFChars(env,folder,NULL);
     if (path) {

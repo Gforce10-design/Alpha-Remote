@@ -1,5 +1,6 @@
 #pragma once
 #include "Json.h"
+#include "../../shared/DeviceAvailability.h"
 #include "WakeOnLAN.h"
 #include <cstdint>
 #include <functional>
@@ -138,6 +139,9 @@ struct TailnetPeer {
     std::vector<std::string> ips;
     std::vector<LanInterface> lan;
     bool viewOnly = false;
+    bool onlineKnown = true;
+    bool expired = false;
+    alpha_device_issue issue = AR_OK;
     std::string activeNetworkPath() const;
 };
 struct Tailnet {

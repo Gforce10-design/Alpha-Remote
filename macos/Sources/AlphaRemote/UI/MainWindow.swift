@@ -341,7 +341,12 @@ final class HubViewController: NSViewController {
         }
 
         // Devices section
-        devicesTitleLabel.stringValue = lang.t("devices.title")
+        let controlCount = state.peers.filter { $0.available && !$0.viewOnly }.count
+        let viewCount = state.peers.filter { $0.available && $0.viewOnly }.count
+        let blocked = state.peers.count - controlCount - viewCount
+        devicesTitleLabel.stringValue = lang.resolvedCode == "ko"
+            ? "다른 기기 \(state.peers.count)대 · 제어 \(controlCount) · 보기 \(viewCount) · 불가 \(blocked)"
+            : "Other devices \(state.peers.count) · Control \(controlCount) · View \(viewCount) · Unavailable \(blocked)"
         let showSpinner = state.discovering && state.peers.isEmpty
         devicesSpinner.isHidden = !showSpinner
         if showSpinner { devicesSpinner.startAnimation(nil) } else { devicesSpinner.stopAnimation(nil) }
@@ -367,7 +372,8 @@ final class HubViewController: NSViewController {
             clearPeerRowsIfNeeded()
             emptyIconView.image = HubTheme.symbolImage("laptopcomputer.and.iphone", size: 22, weight: .regular)
             emptyTitleLabel.stringValue = state.discovering ? lang.t("devices.looking") : lang.t("devices.emptyTitle")
-            emptySubtitleLabel.stringValue = lang.t("devices.emptySub")
+            emptySubtitleLabel.stringValue = state.discovering ? lang.t("devices.emptySub") :
+                lang.resolvedCode == "ko" ? "현재 Tailscale 계정에서 확인된 다른 기기가 없습니다." : "No other devices found for this Tailscale account."
             emptyAICopyButton.isHidden = true
         } else {
             emptyCard.isHidden = true
@@ -549,7 +555,8 @@ final class HubViewController: NSViewController {
                         onOpenTroubleshooting: { [weak self] in
                             guard let self else { return }
                             NSWorkspace.shared.open(self.troubleshootingURL())
-                        }
+                        },
+                        onFavorite:{ [weak self] in self?.model.toggleFavorite($0) }
                     )
                     peerRowsByID[peer.id] = created
                     row = created
@@ -567,6 +574,7 @@ final class HubViewController: NSViewController {
                 isWaking: state.wakingPeerIDs.contains(peer.id),
                 wakeFeedback: state.peerWakeFeedback[peer.id],
                 copiedURL: state.copiedPeerID == peer.id,
+                pinned: state.favorites.contains(peer.id),
                 lang: lang
             )
         }

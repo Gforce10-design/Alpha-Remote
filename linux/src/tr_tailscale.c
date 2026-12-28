@@ -168,7 +168,9 @@ static void extract_ips(const tr_jv_t *ips_arr, char *ipv4, size_t v4_cap, char 
     }
 }
 
-TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_t *out, uint16_t https_port) {
+static int read_ts_status(const char *ts_bin, tr_ts_status_t *out, uint16_t https_port,
+                          tr_ts_peer_t **owned, size_t *count) {
+    if (owned && count) { *owned = NULL; *count = 0; }
     if (!out) return -1;
     memset(out, 0, sizeof(*out));
     if (https_port == 0) https_port = TR_TS_DEFAULT_HTTPS_PORT;
@@ -180,7 +182,7 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
     const char *argv[] = { ts_bin, "status", "--json", NULL };
     char *raw = NULL;
     size_t raw_len = 0;
-    int rc = run_cmd_capture(argv, false, &raw, &raw_len, 2 * 1024 * 1024);
+    int rc = run_cmd_capture(argv, false, &raw, &raw_len, (owned ? 16 : 2) * 1024 * 1024);
     if (rc != 0 || !raw || raw_len == 0) {
         snprintf(out->error, sizeof(out->error),
                  rc == 127 ? "tailscale CLI not found" : "tailscale is not running");
@@ -223,10 +225,19 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
 
     const tr_jv_t *peers = tr_jv_get(root, "Peer");
     if (tr_jv_is_obj(peers)) {
-        for (size_t i = 0; i < peers->u.obj.count && out->peer_count < TR_TS_MAX_PEERS; ++i) {
+        const double owner = tr_jv_num(tr_jv_get(self, "UserID"), 0);
+        const char *my_id = tr_jv_str(tr_jv_get(self, "ID"), "");
+        const bool valid_owner = owner > 0 && owner <= 9007199254740991.0 &&
+           !tr_jv_bool(tr_jv_get(self,"ShareeNode"),false) && !tr_jv_len(tr_jv_get(self,"Tags"));
+        if (owned && out->running && peers->u.obj.count) {
+            *owned = calloc(peers->u.obj.count, sizeof(**owned));
+            if (!*owned) { tr_json_free(root); return -1; }
+        }
+        for (size_t i = 0; i < peers->u.obj.count; ++i) {
             const tr_jv_t *p = peers->u.obj.pairs[i].val;
             if (!tr_jv_is_obj(p)) continue;
-            tr_ts_peer_t *dst = &out->peers[out->peer_count];
+            tr_ts_peer_t entry;
+            tr_ts_peer_t *dst = &entry;
             memset(dst, 0, sizeof(*dst));
             snprintf(dst->id, sizeof(dst->id), "%s",
                      tr_jv_str(tr_jv_get(p, "ID"), peers->u.obj.pairs[i].key));
@@ -248,10 +259,14 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
                      tr_jv_str(tr_jv_get(p, "LastSeen"), ""));
             dst->last_seen_epoch = tr_parse_rfc3339_utc(dst->last_seen);
             dst->online = tr_jv_bool(tr_jv_get(p, "Online"), false);
-            const double owner = tr_jv_num(tr_jv_get(self, "UserID"), 0);
-            dst->same_owner = owner > 0 && owner <= 9007199254740991.0 &&
-                owner == tr_jv_num(tr_jv_get(p, "UserID"), 0);
-            out->peer_count++;
+            dst->online_known = tr_jv_is_bool(tr_jv_get(p, "Online"));
+            dst->expired = tr_jv_bool(tr_jv_get(p,"Expired"),false);
+            dst->same_owner = valid_owner && owner == tr_jv_num(tr_jv_get(p, "UserID"), 0) &&
+                tr_jv_str(tr_jv_get(p,"ID"),"")[0] && strcmp(dst->id,my_id) &&
+                !tr_jv_bool(tr_jv_get(p,"ShareeNode"),false) && !tr_jv_len(tr_jv_get(p,"Tags")) &&
+                tr_jv_num(tr_jv_get(p,"AltSharerUserID"),0)==0;
+            if (out->peer_count<TR_TS_MAX_PEERS) out->peers[out->peer_count++]=*dst;
+            if (owned && *owned && dst->same_owner) (*owned)[(*count)++]=*dst;
         }
     }
 
@@ -262,6 +277,22 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
         return -1;
     }
     return 0;
+}
+
+TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_t *out, uint16_t https_port) {
+    return read_ts_status(ts_bin,out,https_port,NULL,NULL);
+}
+
+TR_TS_TESTABLE int tr_tailscale_owned_with_bin(const char *bin,tr_ts_peer_t **items,size_t *count) {
+    if (!items || !count) return -1;
+    tr_ts_status_t scratch;
+    return read_ts_status(bin,&scratch,TR_TS_DEFAULT_HTTPS_PORT,items,count);
+}
+
+int tr_tailscale_owned(tr_ts_peer_t **items,size_t *count) {
+    char executable[PATH_MAX];
+    return tr_tailscale_owned_with_bin(resolve_trusted_tailscale_bin(executable,sizeof(executable)) ? executable : NULL,
+                                       items,count);
 }
 
 int tr_tailscale_query(tr_ts_status_t *out, uint16_t https_port) {

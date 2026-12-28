@@ -16,6 +16,7 @@ struct HubState: Equatable {
     let launchAtLogin: Bool
     let connections: Int
     let peers: [DesktopPeer]
+    var favorites: Set<String> = []
     let incomingPeerIDs: Set<String>
     let connectingPeerIDs: [String]
     let wakingPeerIDs: [String]
@@ -236,6 +237,16 @@ final class HubViewModel {
         }
     }
 
+    private var order=DeviceOrder()
+    func toggleFavorite(_ peer:DesktopPeer) {
+        guard peers.contains(where:{$0.id==peer.id}) else{return}
+        order.toggle(peer.id)
+        notifyChange()
+    }
+    func noteOpened(_ id:String) {
+        order.opened(id)
+        notifyChange()
+    }
     func makeState() -> HubState {
         let incoming = Set(peers.compactMap { host.media.isControlled(by: $0.id) ? $0.id : nil })
         return HubState(
@@ -248,7 +259,8 @@ final class HubViewModel {
             accessibility: accessibility,
             launchAtLogin: launchAtLogin,
             connections: connections,
-            peers: peers,
+            peers: order.sorted(peers,key:{$0.id},rank:{$0.priority}),
+            favorites: order.favorites,
             incomingPeerIDs: incoming,
             connectingPeerIDs: connectingPeerIDs,
             wakingPeerIDs: wakingPeerIDs,
@@ -355,7 +367,7 @@ final class HubViewModel {
                 completion?()
                 return
             }
-            guard let access = self.host.access else {
+            guard let nodes = self.host.access?.online == true ? self.host.access?.peers : self.host.viewerNodes else {
                 self.performBatch {
                     self.peers = []
                     self.discoveryError = self.host.networkError
@@ -382,7 +394,7 @@ final class HubViewModel {
             }
             PeerDiscovery.discover(
                 recent: self.readRecent(),
-                nodes: access.peers,
+                nodes: nodes,
                 onPartial: onPartial
             ) { [weak self] result in
                 DispatchQueue.main.async {
@@ -424,7 +436,7 @@ final class HubViewModel {
                 id: p.id, name: p.name, available: p.available,
                 latencyMs: p.latencyMs, networkPath: p.networkPath,
                 viewing: recent.viewing, deviceType: p.deviceType, platform: p.platform, viewOnly: p.viewOnly, url: p.url,
-                lan: p.lan, lastSeen: p.lastSeen
+                lan: p.lan, lastSeen: p.lastSeen, issue: p.issue
             )
         }
     }
@@ -621,7 +633,7 @@ final class HubViewModel {
             id: p.id, name: p.name, available: p.available,
             latencyMs: p.latencyMs, networkPath: p.networkPath,
             viewing: viewing, deviceType: p.deviceType, platform: p.platform, viewOnly: p.viewOnly, url: p.url,
-            lan: p.lan, lastSeen: p.lastSeen
+            lan: p.lan, lastSeen: p.lastSeen, issue: p.issue
         )
         onPeersUpdated(peers)
     }
@@ -648,14 +660,15 @@ final class HubViewModel {
     }
 
     func connect(to peer: DesktopPeer) {
-        guard !connectingPeerIDs.contains(peer.id) else { return }
+        guard peer.available, peer.url != nil, !connectingPeerIDs.contains(peer.id),
+              peers.contains(where:{ $0.id==peer.id && $0.url==peer.url && $0.available }) else { return }
         onOpenPeer(peer)
     }
 
     private var wakeFeedbackWork: [String: DispatchWorkItem] = [:]
 
     func wake(peer: DesktopPeer) {
-        guard !peer.available, !peer.lan.isEmpty, !wakingPeerIDs.contains(peer.id) else { return }
+        guard peer.canWake, !wakingPeerIDs.contains(peer.id) else { return }
         let peerID = peer.id
         let targetLANs = peer.lan
         let onlineSnapshot = peers

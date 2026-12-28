@@ -223,7 +223,7 @@ static void drawControl(int id) {
         drawLaptopTile(pxf(14.0f), iconY, iconSize, iconSize, pxf(9.0f), isOffline, peer.deviceType == "desktop",
             peer.deviceType == "tablet" ? 2 : (peer.deviceType == "phone" || peer.deviceType == "mobile") ? 1 : 0);
         float nameW = std::max(pxf(60.0f), textRight - pxf(72.0f));
-        drawText(peer.name, fmtPeer.Get(), pxf(60.0f), pxf(8.0f), nameW, pxf(22.0f), ink);
+        drawText(peer.favorite ? L"★ " + peer.name : peer.name, fmtPeer.Get(), pxf(60.0f), pxf(8.0f), nameW, pxf(22.0f), ink);
         if (isCopied) {
             drawText(T(tv::i18n::Key::BtnCopied), fmtSmall.Get(),
                      pxf(60.0f), pxf(29.0f), std::max(pxf(50.0f), textRight - pxf(72.0f)), pxf(18.0f), good);

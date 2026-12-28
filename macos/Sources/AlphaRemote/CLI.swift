@@ -237,10 +237,10 @@ enum AlphaRemoteCLI {
             var lines: [String] = []
             for peer in peers {
                 let node = byID[peer.id]
-                let url = node?.url?.absoluteString ?? ""
+                let url = peer.url?.absoluteString ?? ""
                 var meta = ""
                 if let os = node?.OS, !os.isEmpty { appendMeta(&meta, os) }
-                appendMeta(&meta, peer.available ? "online" : "offline")
+                appendMeta(&meta, peer.issue?.label(korean:false) ?? (peer.viewOnly ? "online · View only" : "online · Control"))
                 if peer.available {
                     let path = peer.networkPath ?? ""
                     let ms = peer.latencyMs.map { String($0) + "ms" } ?? ""

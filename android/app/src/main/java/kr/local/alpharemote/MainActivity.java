@@ -167,6 +167,25 @@ public final class MainActivity extends ComponentActivity {
             if (manual) address.requestFocus();
         });
         home.findViewById(R.id.refresh).setOnClickListener(v -> refreshDiscovery());
+        home.findViewById(R.id.linkDirectory).setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle(R.string.link_devices).setMessage(R.string.link_details)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.sign_in,(dialog,which) -> {
+                HostDiscovery target = discovery;
+                if (target==null) return;
+                v.setEnabled(false);
+                target.authorize(value -> {
+                    v.setEnabled(true);
+                    if (!started || target != discovery || isFinishing()) return;
+                    Uri link = Uri.parse(value);
+                    if ("https".equals(link.getScheme()) && "login.tailscale.com".equals(link.getAuthority())) {
+                        try { startActivity(new Intent(Intent.ACTION_VIEW,link)); }
+                        catch (android.content.ActivityNotFoundException e) {
+                            Toast.makeText(this,R.string.directory_error,Toast.LENGTH_SHORT).show();
+                        }
+                    } else refreshDiscovery();
+                });
+            }).show());
         home.findViewById(R.id.editLocal).setOnClickListener(v -> DeviceLabels.rename(this,null,() -> {
             renderIdentity();
             refreshDiscovery();
@@ -233,12 +252,15 @@ public final class MainActivity extends ComponentActivity {
         if (!started || viewer != null || isFinishing()) return;
         deviceList.reset();
         renderHosts(true, java.util.Collections.emptyList());
-        discovery = new HostDiscovery(this, this::renderHosts);
+        discovery = new HostDiscovery(this, this::renderInventory);
         discovery.start();
     }
     void renderHosts(boolean vpn, List<HostDiscovery.Computer> devices) {
+        renderInventory(vpn, devices, vpn ? "announced" : "vpn", "");
+    }
+    void renderInventory(boolean vpn, List<HostDiscovery.Computer> devices,String state,String registeredAs) {
         URI own = ScreenShareService.running ? HostAddress.parse(ShareEngine.link()) : null;
-        deviceList.render(vpn, devices, own);
+        deviceList.render(vpn, devices, own, state, registeredAs);
     }
 
     private void open(URI origin) {

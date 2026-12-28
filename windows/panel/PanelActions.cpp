@@ -1,4 +1,5 @@
 #include "BrowserSelect.h"
+#include <algorithm>
 #include "PanelState.h"
 #include "NativeViewer.h"
 #include "WinFs.h"
@@ -371,7 +372,52 @@ void beginDiscovery(bool background) {
     }).detach();
 }
 
+namespace {
+std::vector<std::string> savedDevices(const char *name) {
+    auto settings = tv::settings::read();
+    std::vector<std::string> ids;
+    settings[name].forEachArray([&](tv::JsonVal item){
+        if (item.isString() && !item.str().empty()) ids.push_back(item.str());
+    });
+    return ids;
+}
+void rememberDevice(const std::string& id, bool pin) {
+    if (id.empty()) return;
+    const char *name=pin ? "favoriteDevices" : "recentDevices";
+    auto ids=savedDevices(name);
+    bool favorite=std::find(ids.begin(),ids.end(),id)!=ids.end();
+    ids.erase(std::remove(ids.begin(),ids.end(),id),ids.end());
+    if (!pin || !favorite) ids.insert(ids.begin(),id);
+    if (!pin && ids.size()>16) ids.resize(16);
+    tv::settings::update([&](tv::MutJsonVal root){
+        root.erase(name);
+        auto entries=root.addArr(name);
+        for (const auto& entry:ids) entries.push(entry);
+    });
+}
+void orderDevices(std::vector<Peer>& list) {
+    const auto favorites=savedDevices("favoriteDevices"), recent=savedDevices("recentDevices");
+    for (auto& peer:list) {
+        peer.favorite=std::find(favorites.begin(),favorites.end(),peer.id)!=favorites.end();
+        peer.recent=unsigned(recent.end()-std::find(recent.begin(),recent.end(),peer.id));
+    }
+    tv::insertionSort(list.begin(),list.end(),[](const Peer& a,const Peer& b) {
+        if (a.available!=b.available) return a.available;
+        if (a.available && a.viewOnly!=b.viewOnly) return !a.viewOnly;
+        if (!a.available && (a.issue==AR_OFFLINE)!=(b.issue==AR_OFFLINE)) return a.issue!=AR_OFFLINE;
+        if (a.favorite!=b.favorite) return a.favorite;
+        if (a.recent!=b.recent) return a.recent>b.recent;
+        return a.name < b.name;
+    });
+}
+}
+void toggleFavorite(const std::string &id) {
+    rememberDevice(id,true);
+    std::optional<std::vector<Peer>> updated=peers;
+    showPeers(updated,true);
+}
 void showPeers(std::optional<std::vector<Peer>> &result, bool complete) {
+    if (result) orderDevices(*result);
     if (!complete) {
         if (!result || result->size() <= peers.size())
             return;
@@ -385,12 +431,12 @@ void showPeers(std::optional<std::vector<Peer>> &result, bool complete) {
     bool changed = (stalePeers != prevStale);
     if (result && *result != peers) {
         changed = true;
-        std::wstring dns = (focused >= FirstPeer && size_t(focused - FirstPeer) < peers.size())
-            ? peers[focused - FirstPeer].dns
-            : L"";
+        std::string previousID = (focused >= FirstPeer && size_t(focused - FirstPeer) < peers.size())
+            ? peers[focused - FirstPeer].id
+            : std::string{};
         peers = std::move(*result);
         if (focused >= FirstPeer) {
-            auto peer = std::find_if(peers.begin(), peers.end(), [&](const Peer &p) { return p.dns == dns; });
+            auto peer = std::find_if(peers.begin(), peers.end(), [&](const Peer &p) { return !previousID.empty() && p.id == previousID; });
             focused = peer == peers.end() ? Login : FirstPeer + int(peer - peers.begin());
         }
         if (hovered >= FirstPeer) hovered = 0;
@@ -419,7 +465,7 @@ bool openUrl(const std::wstring &url, bool appMode) {
 }
 
 void connectPeer(size_t i) {
-    if (i >= peers.size())
+    if (i >= peers.size() || !peers[i].available || peers[i].url.empty() || stalePeers)
         return;
     const ULONGLONG now = GetTickCount64();
     if (isPeerConnecting(peers[i].dns))
@@ -436,12 +482,16 @@ void connectPeer(size_t i) {
             SetTimer(window, 9, UINT(nextExpiry - cur + 50), nullptr);
         invalidateControl(FirstPeer + int(i));
     };
-    if (focusExistingPeerWindow(peers[i].name)) {
+    // A display name is not a unique identity, especially with a larger directory.
+    const auto duplicate = std::count_if(peers.begin(),peers.end(),[&](const auto& p){return p.name==peers[i].name;})>1;
+    if (!duplicate && focusExistingPeerWindow(peers[i].name)) {
+        rememberDevice(peers[i].id,false);
         armCooldown(600);
         return;
     }
     auto url = L"https://" + peers[i].dns + L":7443";
     if (alpha::launchViewer(url) || openUrl(url, /*appMode=*/true)) {
+        rememberDevice(peers[i].id,false);
         armCooldown(3000);
     } else {
         MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
@@ -452,7 +502,7 @@ void connectPeer(size_t i) {
 void wakePeerAt(size_t i) {
     if (i >= peers.size()) return;
     const auto &peer = peers[i];
-    if (peer.available || !peer.canWake) return;
+    if (stalePeers || peer.available || !peer.canWake) return;
     const std::wstring key = peerFeedbackKey(peer);
     if (wakingPeers.count(key)) return;
     wakingPeers[key] = true;

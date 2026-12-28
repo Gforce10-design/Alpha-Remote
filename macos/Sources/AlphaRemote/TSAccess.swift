@@ -113,17 +113,28 @@ struct TSAccess: Sendable {
         let Relay: String?
         let LastSeen: String?
         let ownerID: UInt64?
+        let deviceName: String
+        let expired: Bool
+        let ownerEligible: Bool
+        let onlineKnown: Bool
         var sameOwner = false
 
         init?(dictionary dict: [String: Any]) {
-            guard let id = dict["ID"] as? String,
-                  let dns = dict["DNSName"] as? String,
-                  let os = dict["OS"] as? String,
-                  let online = JSONObject.bool(dict, "Online") else { return nil }
+            guard let id = dict["ID"] as? String, !id.isEmpty else { return nil }
+            let dns = dict["DNSName"] as? String ?? ""
+            let os = dict["OS"] as? String ?? ""
+            let online = JSONObject.bool(dict, "Online")
+            let hostname = (dict["HostName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            deviceName = hostname.isEmpty ? (dns.split(separator:".").first.map(String.init) ?? id) : hostname
+            expired = JSONObject.bool(dict, "Expired") == true
+            ownerEligible = JSONObject.bool(dict, "ShareeNode") != true &&
+                ((dict["AltSharerUserID"] as? NSNumber)?.uint64Value ?? 0) == 0 &&
+                (dict["Tags"] as? [String] ?? []).isEmpty
             self.ID = id
             self.DNSName = dns
             self.OS = os
-            self.Online = online
+            self.Online = online == true
+            self.onlineKnown = online != nil
             self.Active = JSONObject.bool(dict, "Active")
             self.TailscaleIPs = dict["TailscaleIPs"] as? [String]
             self.CurAddr = dict["CurAddr"] as? String
@@ -134,7 +145,21 @@ struct TSAccess: Sendable {
 
         var url: URL? {
             let host = DNSName.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            return host.isEmpty ? nil : URL(string: "https://\(host):\(TSAccess.remotePort)")
+            guard !host.isEmpty, host.utf8.count <= 253,
+                  host.split(separator:".",omittingEmptySubsequences:false).allSatisfy({ part in
+                      !part.isEmpty && part.utf8.count <= 63 && part.first != "-" && part.last != "-" &&
+                      part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+                  }) else { return nil }
+            return URL(string: "https://\(host):\(TSAccess.remotePort)")
+        }
+
+        var inventoryIssue: PeerIssue? {
+            if expired { return .expired }
+            if !onlineKnown { return .unknown }
+            if !Online { return .offline }
+            if !["macos","windows","linux","ios","android"].contains(OS.lowercased()) { return .unsupported }
+            if url == nil { return .missingAddress }
+            return nil
         }
 
         var networkPath: String? {
@@ -178,7 +203,8 @@ struct TSAccess: Sendable {
                 var parsed: [String: Node] = [:]
                 for (k, v) in rawPeers {
                     if let obj = v as? [String: Any], var node = Node(dictionary: obj) {
-                            if let owner = self.`Self`?.ownerID, owner != 0, node.ownerID == owner {
+                            if let own = self.`Self`, let owner = own.ownerID, owner != 0,
+                               own.ownerEligible, node.ownerEligible, node.ID != own.ID, node.ownerID == owner {
                                 node.sameOwner = true
                             }
                             parsed[k] = node
@@ -400,6 +426,9 @@ struct TSAccess: Sendable {
 
     static func peersSync() throws -> [Node] {
         let state = try status(executable())
+        guard state.BackendState == "Running", state.Self?.Online == true else {
+            throw AccessError("Connect to Tailscale.")
+        }
         return Array((state.Peer ?? [:]).values)
     }
 

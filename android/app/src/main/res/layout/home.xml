@@ -56,6 +56,10 @@
                     </LinearLayout>
                     <TextView android:id="@+id/guide" style="@style/Caption" android:textSize="14sp"
                         android:layout_marginBottom="13dp" android:text="@string/guide"/>
+                    <TextView android:id="@+id/directoryStatus" style="@style/Caption" android:textSize="13sp"
+                        android:textColor="#A9BFD7" android:visibility="gone" android:layout_marginBottom="8dp"/>
+                    <Button android:id="@+id/linkDirectory" style="@style/Action" android:text="@string/link_devices"
+                        android:visibility="gone" android:layout_marginBottom="12dp"/>
                     <LinearLayout android:id="@+id/devices" android:layout_width="match_parent"
                         android:layout_height="wrap_content" android:orientation="vertical"/>
                     <Button android:id="@+id/manual" style="@style/Action" android:text="@string/direct"

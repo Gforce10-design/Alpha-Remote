@@ -404,8 +404,10 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, int scale,
                                            &f_sub, pal->fg_secondary);
                 }
             } else {
-                char off_sub[64];
-                if (peer->last_seen_epoch > 0) {
+                char off_sub[128];
+                if (peer->issue!=AR_OK && peer->issue!=AR_OFFLINE) {
+                    snprintf(off_sub,sizeof(off_sub),"%s",alpha_issue_label(peer->issue,false));
+                } else if (peer->last_seen_epoch > 0) {
                     int64_t now_sec = (int64_t)time(NULL);
                     int64_t elapsed = now_sec > peer->last_seen_epoch ? (now_sec - peer->last_seen_epoch) : 0;
                     if (elapsed < 60) {

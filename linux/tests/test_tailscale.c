@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+extern int tr_tailscale_owned_with_bin(const char *bin, tr_ts_peer_t **items, size_t *count);
 extern int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_t *out, uint16_t https_port);
 extern int tr_tailscale_serve_start_with_bin(const char *ts_bin, uint16_t local_port,
                                              uint16_t https_port, char *err_out, size_t err_cap);
@@ -77,6 +78,32 @@ int main(void) {
     CHECK(st.peer_count == 1);
     CHECK(strcmp(st.peers[0].hostname, "laptop") == 0);
     CHECK(st.peers[0].online);
+    unlink(path);
+
+    /* Directory scope is based on live ownership, independent of the fixed transport cache. */
+    const char *inventory =
+        "#!/bin/sh\n"
+        "printf '{\"BackendState\":\"Running\",\"Self\":{\"ID\":\"self\",\"UserID\":7,\"Online\":true},\"Peer\":{'\n"
+        "printf '\"x\":{\"ID\":\"shared\",\"UserID\":7,\"ShareeNode\":true},\"s\":{\"ID\":\"self\",\"UserID\":7},'\n"
+        "printf '\"o\":{\"ID\":\"other\",\"UserID\":8},\"tag\":{\"ID\":\"tagged\",\"UserID\":7,\"Tags\":[\"tag:x\"]},'\n"
+        "i=0; while [ \"$i\" -lt 80 ]; do\n"
+        "printf '\"k%s\":{\"ID\":\"node%s\",\"UserID\":7,\"Online\":false,\"OS\":\"android\"},' \"$i\" \"$i\"\n"
+        "i=$((i+1)); done\n"
+        "printf '\"unknown\":{\"ID\":\"q\",\"UserID\":7},\"last\":{\"ID\":\"last\",\"UserID\":7,\"Online\":false,\"Expired\":true}}}'\n";
+    CHECK(write_script(tmpdir, "directory",inventory,path,sizeof(path)) == 0);
+    tr_ts_peer_t *mine=NULL;
+    size_t my_count=0;
+    CHECK(tr_tailscale_owned_with_bin(path,&mine,&my_count)==0);
+    CHECK(my_count==82);
+    int expired=0,unknown=0;
+    for (size_t i=0;i<my_count;i++) {
+        CHECK(mine[i].same_owner);
+        CHECK(!mine[i].online);
+        if (mine[i].expired) expired++;
+        if (!mine[i].online_known) unknown++;
+    }
+    CHECK(expired==1 && unknown==1);
+    free(mine);
     unlink(path);
 
     /* 2. Malformed stdout, exit 0 */

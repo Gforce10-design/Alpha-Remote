@@ -25,6 +25,7 @@ void discardPanelTarget();
 void applyTextRenderingParams();
 void activate(int id);
 void connectPeer(size_t i);
+void toggleFavorite(const std::string &id);
 void wakePeerAt(size_t i);
 extern bool startupShowVddGuide, startupManualCheck, startupSilentCheck;
 extern std::string appliedLanguage;

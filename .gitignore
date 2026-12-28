@@ -21,3 +21,5 @@ mobile/out/
 ios/build/
 ios/AlphaRemote.xcodeproj/
 ios/DerivedData/
+
+/.verify-pass

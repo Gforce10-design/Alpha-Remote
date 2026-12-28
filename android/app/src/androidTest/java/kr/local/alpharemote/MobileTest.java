@@ -275,6 +275,31 @@ public final class MobileTest extends Instrumentation {
                         throw new AssertionError("stale sharing status");
                 }
             });
+            if ("inventory".equals(preview)) {
+                byte[] data=ShareEngine.directory(getTargetContext().getCacheDir()+"/no-device-list-fixture",
+                    "100.64.0.10",false);
+                if (!"link".equals(new org.json.JSONObject(new String(data,StandardCharsets.UTF_8)).getString("state"))
+                        || !"off".equals(ShareEngine.phase()))
+                    throw new AssertionError("implicit registration or sharing");
+                URI origin=URI.create("https://pc.demo.ts.net:7443/");
+                var raw=new org.json.JSONObject().put("service","alpharemote").put("platform","windows")
+                        .put("name","Desk").put("ready",false).put("reason","password");
+                if(!"password".equals(HostDiscovery.device(origin,"fake","Desk",raw).issue()))
+                    throw new AssertionError("reason not decoded");
+                raw.put("ready",true).put("platform","android");
+                if(!HostDiscovery.device(origin,"fake","Desk",raw).viewOnly())
+                    throw new AssertionError("mobile mode must be explicit");
+                raw.put("viewOnly",false);
+                if(HostDiscovery.device(origin,"fake","Desk",raw).viewOnly())
+                    throw new AssertionError("verified control disabled");
+                runOnMainSync(() -> inventoryPreview(launch,tablet,target));
+                waitForIdleSync();
+                SystemClock.sleep(400);
+                runOnMainSync(() -> {
+                    if(((ViewGroup)launch.findViewById(R.id.devices)).getChildCount()!=6)
+                        throw new AssertionError("late callback erased directory");
+                });
+            }
             if (login) {
                 runOnMainSync(launch::finish);
                 waitForIdleSync();
@@ -294,6 +319,43 @@ public final class MobileTest extends Instrumentation {
             if (activity!=null) runOnMainSync(activity::finish);
             labels.edit().putString("local_display_name", original).commit();
         }
+    }
+
+    private void inventoryPreview(MainActivity launch, boolean tablet, String target) {
+        var mac=new HostDiscovery.Computer(URI.create("https://studio.demo.ts.net:7443/"),"Mac Studio","macos",1L,"desktop",false);
+        var phone=new HostDiscovery.Computer(URI.create("https://galaxy.demo.ts.net:7443/"),target,"android",2L,tablet?"phone":"tablet",false);
+        var ipad=new HostDiscovery.Computer(URI.create("https://ipad.demo.ts.net:7443/"),"iPad Air","ios",3L,"tablet",true);
+        var windows=new HostDiscovery.Computer(URI.create("https://office.demo.ts.net:7443/"),"작업실 PC","windows",4L,"desktop",false,"unreachable","w");
+        var linux=new HostDiscovery.Computer(URI.create("https://linux.demo.ts.net:7443/"),"Linux 노트북","linux",4L,"laptop",false,"offline","l");
+        var display=new HostDiscovery.Computer(null,"서재의 컴퓨터","macos",4L,"desktop",false,"no-address","n");
+        var all=java.util.Arrays.asList(mac,phone,ipad,windows,linux,display);
+        String me=tablet?"galaxy-tab":"galaxy-phone";
+        launch.renderInventory(true,all,"linked",me);
+        ViewGroup list=launch.findViewById(R.id.devices);
+        if(list.getChildCount()!=6)throw new AssertionError("unseen devices dropped");
+        View oldMac=list.getChildAt(0);
+        String guide=((android.widget.TextView)launch.findViewById(R.id.guide)).getText().toString();
+        if(!guide.contains("제어 가능 2")||!guide.contains("보기 전용 1")||!guide.contains("연결 불가 3"))
+            throw new AssertionError("misleading counts");
+        if(!oldMac.isClickable()||!list.getChildAt(2).isClickable())throw new AssertionError("ready action missing");
+        for(int i=3;i<6;i++) {
+            View blocked=list.getChildAt(i);
+            if(blocked.isClickable()||blocked.performClick())throw new AssertionError("unavailable row opened");
+            var detail=(android.widget.TextView)blocked.findViewById(R.id.deviceReason);
+            if(detail.getVisibility()!=View.VISIBLE||detail.length()==0)throw new AssertionError("missing reason");
+        }
+        launch.renderInventory(true,all,"linked",me);
+        if(oldMac!=list.getChildAt(0))throw new AssertionError("heartbeat changed rows");
+        var stopped=new HostDiscovery.Computer(mac.address(),mac.name(),mac.platform(),10L,mac.deviceType(),false,"screen",mac.id());
+        launch.renderInventory(true,java.util.Arrays.asList(stopped,linux),"linked",me);
+        if(list.getChildCount()!=2 || list.getChildAt(0).isClickable())throw new AssertionError("stale control");
+        if(!((android.widget.TextView)list.getChildAt(0).findViewById(R.id.deviceReason)).getText().toString().contains("화면 기록"))
+            throw new AssertionError("reason update");
+        launch.renderInventory(true,java.util.Collections.emptyList(),"link","");
+        if(launch.findViewById(R.id.linkDirectory).getVisibility()!=View.VISIBLE||list.getChildCount()!=0)
+            throw new AssertionError("directory not linked");
+        launch.renderInventory(true,all,"linked",me);
+        if(launch.findViewById(R.id.linkDirectory).getVisibility()==View.VISIBLE)throw new AssertionError("duplicate sign-in");
     }
 
     // Exercise the actual UI state without granting accessibility or invoking

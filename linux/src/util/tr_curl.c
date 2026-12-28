@@ -120,6 +120,7 @@ bool tr_curl_probe_urls(tr_curl_probe_item_t *items, size_t count,
         items[i].body[0] = '\0';
         items[i].body_len = 0;
         items[i].http_code = 0;
+        items[i].error_code = 0;
         items[i].latency_ms = -1;
         items[i].ok = false;
     }
@@ -186,6 +187,7 @@ bool tr_curl_probe_urls(tr_curl_probe_item_t *items, size_t count,
             probe_slot_t *slot = NULL;
             (void)curl->easy_getinfo(m->easy_handle, TR_CURLINFO_PRIVATE, &slot);
             if (slot && slot->item) {
+                slot->item->error_code = m->data.result;
                 slot->item->ok = (m->data.result == 0);
                 slot->item->body_len = slot->buf.len;
                 (void)curl->easy_getinfo(m->easy_handle, TR_CURLINFO_RESPONSE_CODE,

@@ -1,4 +1,6 @@
 void AlphaPrepare(const char *directory, const char *kind);
+char *AlphaDirectory(const char *directory, const char *kind, const char *localIP, int interactive);
+char *AlphaDirectoryLogin(void);
 char *AlphaPhase(void);
 char *AlphaLink(void);
 void AlphaIdentity(void *label, int length, int tablet);

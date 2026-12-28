@@ -1,6 +1,7 @@
 #include "desktop/alpha_desktop.h"
 #include "tr_host_internal.h"
 #include "tr_settings.h"
+#include "../../../shared/DeviceAvailability.h"
 #include "wol/tr_wol.h"
 
 #include <fcntl.h>
@@ -354,9 +355,16 @@ void tr_host_handle_device(tr_host_t *host, tailhttp_conn_t *conn,
     tr_host_get_caller_ip(host, req, is_direct_req, caller, sizeof(caller));
     tr_host_reap_stale_sessions(host);
     bool viewing = false;
+    bool same_owner = false;
     char hostname[128] = {0};
     pthread_mutex_lock(&host->mu);
     snprintf(hostname, sizeof(hostname), "%s", host->hostname);
+    if (!is_direct_req && caller[0]) {
+        for (size_t i=0; i<host->ts.peer_count; ++i) {
+            const tr_ts_peer_t *n=&host->ts.peers[i];
+            if (n->same_owner && (!strcmp(n->ipv4,caller) || !strcmp(n->ipv6,caller))) { same_owner=true; break; }
+        }
+    }
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
         if (host->sessions[i] && strcmp(host->sessions[i]->owner, caller) == 0) {
             viewing = true;
@@ -370,8 +378,10 @@ void tr_host_handle_device(tr_host_t *host, tailhttp_conn_t *conn,
     tr_jb_kv_str(&jb, "service", "alpharemote");
     tr_jb_kv_str(&jb, "platform", "linux");
     tr_display_t available[TR_MAX_DISPLAYS];
-    tr_jb_kv_bool(&jb, "ready", tr_auth_has_password(host->auth) && host->input &&
-                  tr_capture_list_displays(available, TR_MAX_DISPLAYS) > 0);
+    alpha_device_issue issue = !tr_auth_has_password(host->auth) ? AR_PASSWORD :
+        !host->input ? AR_NO_INPUT : tr_capture_list_displays(available,TR_MAX_DISPLAYS)>0 ? AR_OK : AR_NO_DISPLAY;
+    tr_jb_kv_bool(&jb,"ready",issue==AR_OK);
+    if (same_owner && issue!=AR_OK) tr_jb_kv_str(&jb,"reason",alpha_issue_code(issue));
     tr_jb_kv_str(&jb, "name", hostname);
     tr_jb_kv_str(&jb, "deviceType", host->device_type ? host->device_type : "desktop");
     tr_jb_kv_str(&jb, "language", "en");

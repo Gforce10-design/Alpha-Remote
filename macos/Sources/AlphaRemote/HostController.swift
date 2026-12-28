@@ -26,7 +26,10 @@ final class HostController {
     }
     private var deviceName: String { Host.current().localizedName ?? "Mac" }
     var access: TSAccess?
-    var sharingReady: () -> Bool = { false }
+    // Outgoing connections may be possible even if sharing this Mac is not configured.
+    var viewerNodes: [TSAccess.Node]?
+    var sharingIssue: () -> PeerIssue? = { .notReady }
+    var sharingReady: Bool { sharingIssue() == nil }
     var networkError: String?
     var displayError: String?
     var directConfig: DirectNetworkConfig = SettingsStore.loadDirectNetwork()
@@ -256,14 +259,20 @@ final class HostController {
     private func handleSyncRoute(_ req: HostRequest) throws -> Any? {
         switch (req.method, req.path) {
         case ("GET", "/api/device"):
+            let issue = sharingIssue()
             var devicePayload: [String: Any] = [
                 "service": "alpharemote",
-                "platform": "macos", "ready": sharingReady(),
+                "platform": "macos", "ready": issue == nil,
                 "name": deviceName,
                 "deviceType": Self.localDeviceType,
                 "viewing": media.hasViewer(address: req.clientIP),
             ]
             if !req.direct {
+                if let issue, req.local || access?.peers.contains(where: {
+                    $0.sameOwner && $0.TailscaleIPs?.contains(Self.normalizeClientIP(req.clientIP) ?? "") == true
+                }) == true {
+                    devicePayload["reason"] = issue.rawValue
+                }
                 devicePayload["lan"] = WakeOnLAN.activeLANInterfaces().map(\.dictionary)
             }
             return devicePayload

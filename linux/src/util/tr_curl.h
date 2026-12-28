@@ -72,6 +72,7 @@ typedef struct {
     char body[8192];
     size_t body_len;
     long http_code;
+    int error_code; /* CURLE_* transport status, no remote text */
     int latency_ms;
     bool ok;
 } tr_curl_probe_item_t;

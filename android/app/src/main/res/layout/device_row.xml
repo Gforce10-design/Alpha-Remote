@@ -16,11 +16,13 @@
             android:textColor="#C3D3EB" android:layout_marginTop="3dp"/>
         <TextView android:id="@+id/deviceHint" style="@style/Caption" android:textSize="12sp"
             android:visibility="gone" android:textColor="#A2B4CE" android:layout_marginTop="2dp"/>
+        <TextView android:id="@+id/deviceReason" style="@style/Caption" android:textSize="13sp"
+            android:visibility="gone" android:textColor="#F6C88F" android:layout_marginTop="4dp"/>
     </LinearLayout>
     <TextView android:id="@+id/deviceAction" style="@style/Caption" android:layout_width="wrap_content"
         android:maxWidth="82dp" android:textSize="13sp" android:textStyle="bold" android:layout_marginStart="4dp"
         android:gravity="center" android:textColor="#77ECD2"/>
     <ImageButton android:id="@+id/deviceInfo" android:layout_width="48dp" android:layout_height="48dp"
         android:background="?android:attr/selectableItemBackgroundBorderless" android:padding="14dp"
-        android:src="@drawable/device_info" android:tint="#94A9C4" android:contentDescription="기기 정보와 별칭"/>
+        android:src="@drawable/device_info" android:tint="#94A9C4" android:contentDescription="@string/device_info_default"/>
 </LinearLayout>

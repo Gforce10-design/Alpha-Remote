@@ -166,3 +166,10 @@ unset ALPHA_ANDROID_TEST_STREAM
 ```
 
 **실물 검증 조건**은 갤럭시 탭에서 사용자가 공유와 터치를 허용한 시각, Mac 로그인 이후 영상 디코딩 통계, 시험 버튼에 대응하는 실제 입력입니다. 로그인 화면이 뜨기 전 발생한 직접 터치는 제외합니다. 시험 뒤 공유자는 태블릿에서 공유를 중지하고, 다른 기기에서는 뷰어를 닫습니다. 비밀번호와 개인 화면은 증빙 자료에 포함하지 않습니다.
+
+## 9. 내 기기 목록과 공유 상태
+
+- Android 전용 시험 APK에서 `-e routePreview inventory`를 사용하면 실제 Tailscale 등록 없이 6개 모의 기기를 표시합니다. 제어 2대, 보기 전용 1대, 응답 없음·오프라인·주소 없음 각 1대를 확인하고, 공유 권한 상태가 바뀌면 기존 연결 동작이 사라지는지 검사합니다.
+- iOS 디버그 시뮬레이터에서 `--directory-preview`로 같은 상태 구성을 확인합니다. 이 미리보기는 배포 빌드에 들어가지 않습니다.
+- macOS의 `DeviceInventoryTests`와 Windows 및 Linux의 `test_device_inventory`는 상태 해석과 이전 응답 처리를 검사합니다. Linux의 `test_tailscale`은 64개를 초과하는 등록과 소유자 필터도 확인합니다. Windows의 `test_device_directory`는 인터넷 연결 없이 목록에서 빠지는 항목이 없는지 확인합니다.
+- 모바일 공통 모듈의 `go test -race -tags=integration -run '^TestDirectory' .`는 로컬 시험망에서 모바일 앱, VPN과 상대 등록을 분리하고 화면 공유 없이 목록만 읽는 동작을 확인합니다. `mobile/host`에서 실행하며 먼저 정적 파일을 준비해야 합니다.

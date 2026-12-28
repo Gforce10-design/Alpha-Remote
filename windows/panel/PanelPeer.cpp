@@ -74,6 +74,7 @@ static std::optional<int64_t> parseRfc3339FileTimeSec(std::string_view s) {
 }
 
 std::wstring formatOfflineSubtitle(const Peer &peer) {
+    if (peer.issue!=AR_OFFLINE && peer.issue!=AR_OK) return wide(alpha_issue_label(peer.issue,model.language=="ko"));
     std::wstring base = T(tv::i18n::Key::DeviceOffline);
     auto parsed = parseRfc3339FileTimeSec(peer.lastSeen);
     if (!parsed) return base;

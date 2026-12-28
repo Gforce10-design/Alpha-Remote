@@ -169,7 +169,7 @@ target_include_directories(alpharemote PRIVATE
   "${CMAKE_CURRENT_BINARY_DIR}"
 )
 if(NOT DEFINED ALPHAREMOTE_VERSION)
-  set(ALPHAREMOTE_VERSION "1.3.6")
+  set(ALPHAREMOTE_VERSION "1.3.7")
 endif()
 target_compile_definitions(alpharemote PRIVATE
   ALPHAREMOTE_VERSION="${ALPHAREMOTE_VERSION}"
@@ -207,6 +207,8 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(test_device_inventory ../tests/device_inventory.c)
+  add_test(NAME test_device_inventory COMMAND test_device_inventory)
   add_executable(test_password_auth ../tests/password_auth.c)
   target_link_libraries(test_password_auth PRIVATE password_auth)
   add_test(NAME test_password_auth COMMAND test_password_auth)

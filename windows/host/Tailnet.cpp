@@ -178,7 +178,12 @@ TailnetResult readTailnet() {
         peer.name = node.str("HostName", name);
         peer.dns = name;
         peer.os = node.str("OS");
-        peer.sameOwner = self.i64("UserID", 0) > 0 && self.i64("UserID", 0) == node.i64("UserID", 0);
+        peer.sameOwner = self.i64("UserID", 0) > 0 && self.i64("UserID", 0) == node.i64("UserID", 0) &&
+                         !peer.id.empty() && peer.id != self.str("ID") && !node.boolean("ShareeNode", false) &&
+                         !self.boolean("ShareeNode", false) && !node.i64("AltSharerUserID", 0) &&
+                         !node["Tags"].size() && !self["Tags"].size();
+        peer.onlineKnown = node["Online"].isBool();
+        peer.expired = node.boolean("Expired", false);
         peer.curAddr = node.str("CurAddr");
         peer.relay = node.str("Relay");
         peer.lastSeen = node.str("LastSeen");

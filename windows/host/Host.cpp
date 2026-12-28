@@ -322,11 +322,12 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                    .set("name", p.name)
                    .set("dns", p.dns)
                    .set("os", p.os)
-                   .set("url", p.url.empty() ? (p.dns.empty() ? std::string() : ("https://" + p.dns + ":7443")) : p.url)
+                   .set("url", p.available ? p.url : std::string())
+                   .set("reason", alpha_issue_code(p.issue))
                    .set("deviceType", p.deviceType.empty() ? "laptop" : p.deviceType)
                    .set("viewOnly", p.viewOnly)
                    .set("available", p.available)
-                   .set("canWake", !p.lan.empty())
+                   .set("canWake", p.issue==AR_OFFLINE && !p.lan.empty())
                    .set("viewing", p.viewing);
                 if (!p.lan.empty()) {
                     row.set("mac", p.lan.front().mac)
@@ -340,7 +341,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             res.set_header("X-Discovery-Complete", complete ? "1" : "0");
             reply(res, outDoc);
         };
-        if (!online) return writePeers({}, true);
+        // Viewer discovery does not require this PC to publish a sharing address.
+        if (!online && peers.empty()) return writePeers({}, true);
 
         const bool progressive = r.has_param("progressive") && r.get_param_value("progressive") == "1";
         if (!progressive) {

@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var announcementTimer: Timer?
 
     private func advertise() {
-        guard let access = host.access, access.online, host.sharingReady(),
+        guard let access = host.access, access.online, host.sharingReady,
               let source = access.addresses.first(where: { !$0.contains(":") }),
               let dns = access.url.host else { return }
         let authority = dns.lowercased() + ":" + String(access.url.port ?? 443)
@@ -170,10 +170,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSLog("AlphaRemote HTTP: %@", error.localizedDescription)
             }
         }
-        host.sharingReady = { [weak self] in
-            guard let self, self.server.hasPassword, self.host.access?.online == true else { return false }
-            let access = PlatformPermissions.status()
-            return access["control"] == true && access["screen"] == true
+        host.sharingIssue = { [weak self] in
+            guard let self, self.host.access?.online == true else { return .notReady }
+            guard self.server.hasPassword else { return .password }
+            let permissions = PlatformPermissions.status()
+            if permissions["screen"] != true { return .screen }
+            if permissions["control"] != true { return .control }
+            return nil
         }
         if !uiTestMode {
             announcementTimer = Timer.scheduledTimer(withTimeInterval: 6, repeats: true) { [weak self] _ in
@@ -313,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard !Task.isCancelled else { return isTailnetOnline }
             await server.setRemoteURL(access.url)
             host.access = access
+            host.viewerNodes = nil
             advertise()
             host.networkError = access.online ? nil : TSAccess.AccessError.reconnecting.errorDescription
         } catch is CancellationError {
@@ -325,7 +329,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await server.setRemoteURL(nil)
             }
             host.access = nil
+            host.viewerNodes = nil
             host.networkError = error.localizedDescription
+            let nodes = await Task.detached(priority:.utility) { try? TSAccess.peersSync() }.value
+            if !Task.isCancelled && host.access == nil { host.viewerNodes=nodes }
             if logErrors {
                 NSLog("AlphaRemote Tailscale: %@", error.localizedDescription)
             }
@@ -342,11 +349,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.tag = Self.peerItemTag
             return [item]
         }
-        return peers.map { peer in
+        return DeviceOrder().sorted(peers,key:{$0.id},rank:{$0.priority}).map { peer in
             let incoming = host.media.isControlled(by: peer.id)
             let title: String
             if incoming { title = AppLanguage.t("menu.controlling", ["name": peer.name]) }
-            else if peer.available { title = peer.name }
+            else if peer.available { title = peer.name + (peer.viewOnly ? " · " + AppLanguage.t("devices.watch") : "") }
+            else if let issue = peer.issue { title = peer.name + " · " + issue.label(korean:AppLanguage.shared.resolvedCode == "ko") }
             else { title = AppLanguage.t("menu.unavailable", ["name": peer.name]) }
             let item = NSMenuItem(title: title,
                                   action: peer.available ? #selector(openDesktop(_:)) : nil,
@@ -703,8 +711,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case .failure(let error):
                     presentError(error)
                 case .success(let nodes):
-                    guard let node = nodes.first(where: { $0.ID == id && $0.Online }),
-                          let url = node.url else {
+                    guard let node = nodes.first(where: { $0.ID == id && $0.sameOwner && $0.inventoryIssue == nil }),
+                          let url = node.url,
+                          self.peers.contains(where: { $0.id == id && $0.available && $0.url == url }) else {
                         presentError(CocoaError(.fileNoSuchFile))
                         return
                     }
@@ -716,6 +725,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             return
                         }
                         self.recent[id] = peerName
+                        self.hubModel?.noteOpened(id)
                         self.hubModel?.setPeerViewing(id: id, viewing: true)
                         let cooldown: TimeInterval = openResult.focusedExisting ? 0.5 : 3.0
                         DispatchQueue.main.asyncAfter(deadline: .now() + cooldown) { [weak self] in

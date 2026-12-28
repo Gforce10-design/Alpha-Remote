@@ -276,6 +276,29 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         syncPeerNameTooltip(-1);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
+    case WM_CONTEXTMENU: {
+        POINT menuPoint{GET_X_LPARAM(b),GET_Y_LPARAM(b)};
+        const bool keyboard=menuPoint.x==-1 && menuPoint.y==-1;
+        POINT pt=menuPoint;
+        if (!keyboard) ScreenToClient(w,&pt);
+        int control=keyboard ? focused : hitControl(pt);
+        if (control<FirstPeer || size_t(control-FirstPeer)>=peers.size() || stalePeers) return 0;
+        const auto peer=peers[control-FirstPeer];
+        if (keyboard) {
+            const auto& rc=controls[control].rect;
+            menuPoint={rc.left+18,rc.top+18};
+            ClientToScreen(w,&menuPoint);
+        }
+        const bool ko=model.language=="ko";
+        HMENU m=CreatePopupMenu();
+        if (!m) return 0;
+        AppendMenuW(m,MF_STRING,1,peer.favorite ? (ko?L"즐겨찾기 해제":L"Remove favorite") :
+                                                   (ko?L"즐겨찾기 추가":L"Add favorite"));
+        UINT selected=TrackPopupMenu(m,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,menuPoint.x,menuPoint.y,0,w,nullptr);
+        DestroyMenu(m);
+        if (selected==1 && !stalePeers) toggleFavorite(peer.id);
+        return 0;
+    }
     case WM_LBUTTONDOWN:
         return onLeftButtonDown(w, b);
     case WM_LBUTTONUP:

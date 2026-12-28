@@ -4,6 +4,7 @@
 #include "tr_panel.h"
 #include "tr_settings.h"
 #include "tr_tailscale.h"
+#include "../../../shared/DeviceAvailability.h"
 #include "wol/tr_wol.h"
 
 #ifndef ALPHAREMOTE_VERSION
@@ -25,7 +26,8 @@ typedef struct {
     char relay[64];
     tr_lan_iface_t wol_lans[TR_WOL_MAX_PEER_LANS];
     size_t wol_lan_count;
-    bool online;
+    bool online; /* legacy panel flag: an available Alpha Remote host */
+    alpha_device_issue issue;
     bool viewing;
     bool incoming;
     bool is_relayed;

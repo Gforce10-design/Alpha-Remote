@@ -349,7 +349,6 @@ void render(bool forceLayout) {
         fonts();
         set(SectionLabel, T(tv::i18n::Key::SectionShareThisPc));
         set(TsOpenConsole, T(tv::i18n::Key::TailscaleOpenConsole));
-        set(PeersTitle, T(tv::i18n::Key::SectionMyDevices));
         set(RemoteUnlock, T(tv::i18n::Key::RemoteUnlockLabel));
         set(Login, T(tv::i18n::Key::LaunchAtLoginLabel));
         set(NoInterface, T(tv::i18n::Key::DirectStatusNoInterface));
@@ -511,8 +510,23 @@ void render(bool forceLayout) {
         needHeaderRedraw = true;
     }
 
+    size_t controlCount = 0, watchCount = 0;
+    for (const auto& peer : peers) {
+        if (peer.available && !stalePeers) {
+            if (peer.viewOnly) ++watchCount; else ++controlCount;
+        }
+    }
+    const bool koPeers = model.language == "ko";
+    std::wstring totals = koPeers ? L"다른 기기 " : L"Other devices ";
+    totals += std::to_wstring(peers.size()) + (koPeers ? L"대   ·   제어 " : L"   ·   Control ") +
+        std::to_wstring(controlCount) + (koPeers ? L"   ·   보기 " : L"   ·   View ") +
+        std::to_wstring(watchCount) + (koPeers ? L"   ·   불가 " : L"   ·   Unavailable ") +
+        std::to_wstring(peers.size()-controlCount-watchCount);
+    set(PeersTitle, totals);
     if (controls.size() != FirstPeer + peers.size())
         controls.resize(FirstPeer + peers.size());
+    for (size_t i=0;i<peers.size();++i)
+        controls[FirstPeer+i].enabled = !stalePeers && (peers[i].available || peers[i].canWake);
     const bool emptyVisible = peers.empty();
     const std::wstring emptyText = (!hasFetched && discovering)
         ? T(tv::i18n::Key::DevicesLooking)

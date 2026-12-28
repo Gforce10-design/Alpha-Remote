@@ -32,14 +32,25 @@ type instance struct {
 	phase       string
 	share       *host
 	cancel      context.CancelFunc
+	ctx         context.Context
+	// Only accessed under lifecycle. A directory reader never runs d.start or requests a certificate.
+	directoryOnly  bool
+	directoryTimer *time.Timer
 }
 
 var lifecycle sync.Mutex
 var device *instance
 
-func main()                      {}
-func currentInstance() *instance { lifecycle.Lock(); defer lifecycle.Unlock(); return device }
-func discard(string, ...any)     {}
+func main() {}
+func currentInstance() *instance {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	if device != nil && device.directoryOnly {
+		return nil
+	}
+	return device
+}
+func discard(string, ...any) {}
 
 //export AlphaPrepare
 func AlphaPrepare(dir, kind *C.char) {
@@ -49,12 +60,29 @@ func AlphaPrepare(dir, kind *C.char) {
 	}
 	lifecycle.Lock()
 	defer lifecycle.Unlock()
-	if device != nil {
+	d := mobileNode(C.GoString(dir), platform)
+	if d == nil || !d.directoryOnly {
 		return
 	}
-	private := C.GoString(dir)
+	if d.directoryTimer != nil {
+		d.directoryTimer.Stop()
+		d.directoryTimer = nil
+	}
+	d.directoryOnly = false
+	go d.start(d.ctx)
+}
+
+// Caller holds lifecycle. Listing and sharing use one registration, never two
+// servers reading the same application's private state.
+func mobileNode(private, platform string) *instance {
+	if device != nil {
+		if device.platform != platform || device.net.Dir != private {
+			return nil
+		}
+		return device
+	}
 	if private == "" || os.MkdirAll(private, 0700) != nil {
-		return
+		return nil
 	}
 	log.SetOutput(io.Discard)
 	os.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
@@ -62,14 +90,14 @@ func AlphaPrepare(dir, kind *C.char) {
 	// directory can be /. tsnet initializes its local support directory even
 	// with log uploads disabled. Keep it within the app's private state.
 	if os.Setenv("TS_LOGS_DIR", private) != nil {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	name := "alpha-" + platform
 	d := &instance{net: &tsnet.Server{Hostname: name, Dir: private, Logf: discard, UserLogf: discard},
-		phase: "starting", platform: platform, cancel: cancel}
+		phase: "starting", platform: platform, cancel: cancel, ctx: ctx, directoryOnly: true}
 	device = d
-	go d.start(ctx)
+	return d
 }
 
 func (d *instance) start(ctx context.Context) {
@@ -241,11 +269,19 @@ func AlphaActions() *C.char {
 func AlphaStop() {
 	lifecycle.Lock()
 	defer lifecycle.Unlock()
-	if device == nil {
+	if device == nil || device.directoryOnly {
 		return
 	}
+	stopNode()
+}
+
+func stopNode() {
 	d := device
 	device = nil
+	if d.directoryTimer != nil {
+		d.directoryTimer.Stop()
+		d.directoryTimer = nil
+	}
 	d.cancel()
 	d.Lock()
 	if d.share != nil {

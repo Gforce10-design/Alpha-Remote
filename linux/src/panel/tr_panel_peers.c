@@ -8,20 +8,35 @@
 #include <strings.h>
 #include <time.h>
 
-static bool is_desktop_os(const char *os) {
-    if (!os || !os[0]) return true;
-    if (strcasecmp(os, "ios") == 0 || strcasecmp(os, "android") == 0) {
-        return false;
+static void unavailable(tr_panel_peer_t *row,const tr_ts_peer_t *peer,alpha_device_issue reason) {
+    memset(row,0,sizeof(*row));
+    snprintf(row->id,sizeof(row->id),"%s",peer->id);
+    snprintf(row->dns,sizeof(row->dns),"%s",peer->dns);
+    snprintf(row->hostname,sizeof(row->hostname),"%.*s",(int)sizeof(row->hostname)-1,
+             peer->hostname[0] ? peer->hostname : peer->dns[0] ? peer->dns : peer->id);
+    snprintf(row->device_label,sizeof(row->device_label),"%.19s",peer->os);
+    row->issue=reason;
+    row->mobile_kind=(!strcasecmp(peer->os,"android") || !strcasecmp(peer->os,"ios")) ? 1 : 0;
+    row->latency_ms=-1;
+    row->last_seen_epoch=peer->last_seen_epoch;
+}
+
+static alpha_device_issue probe_issue(const tr_curl_probe_item_t *reply) {
+    if (!reply) return AR_UNREACHABLE;
+    switch (reply->error_code) {
+        case 6: return AR_LOOKUP; /* CURLE_COULDNT_RESOLVE_HOST */
+        case 28: return AR_TIMEOUT;
+        case 35: case 51: case 60: return AR_CERTIFICATE;
+        default: return alpha_reply_issue(reply->http_code);
     }
-    return strcasecmp(os, "macos") == 0 ||
-           strcasecmp(os, "windows") == 0 ||
-           strcasecmp(os, "linux") == 0;
 }
 
 static int compare_panel_peers(const void *va, const void *vb) {
     const tr_panel_peer_t *a = (const tr_panel_peer_t *)va;
     const tr_panel_peer_t *b = (const tr_panel_peer_t *)vb;
     if (a->online != b->online) return a->online ? -1 : 1;
+    if (a->online && a->view_only != b->view_only) return a->view_only ? 1 : -1;
+    if (!a->online && (a->issue==AR_OFFLINE)!=(b->issue==AR_OFFLINE)) return a->issue==AR_OFFLINE ? 1 : -1;
     if (a->online) {
         if (a->is_relayed != b->is_relayed) return a->is_relayed ? 1 : -1;
         bool a_lat = (a->latency_ms >= 0);
@@ -39,33 +54,25 @@ typedef struct {
     char probe_url[340];
 } tr_probe_meta_t;
 
-static size_t probe_peers_discover(atomic_bool *stop_flag,
-                                   tr_panel_peer_t *out_peers, size_t max_peers) {
-    if (!out_peers || max_peers == 0) return 0;
-
-    tr_ts_status_t ts;
-    if (tr_tailscale_query(&ts, TR_TS_DEFAULT_HTTPS_PORT) != 0) {
-        return 0;
-    }
-
+static size_t probe_owned(atomic_bool *stop_flag, const tr_ts_peer_t *nodes, size_t count,
+                          tr_panel_peer_t *out_peers) {
+    if (!out_peers || !count) return 0;
     tr_wol_cached_peer_t wol_updates[TR_WOL_MAX_CACHED_PEERS];
     size_t wol_update_count = 0;
-
-    tr_probe_meta_t meta[TR_TS_MAX_PEERS];
-    size_t job_count = 0;
-
-    for (size_t i = 0; i < ts.peer_count && job_count < TR_TS_MAX_PEERS; ++i) {
-        const tr_ts_peer_t *tp = &ts.peers[i];
-        if (!is_desktop_os(tp->os) && !(tp->same_owner && (!strcasecmp(tp->os,"android") || !strcasecmp(tp->os,"ios")))) continue;
-        if (!tp->online) continue;
-        const char *host = tp->dns[0] ? tp->dns : tp->ipv4;
-        if (!host[0]) continue;
-
-        tr_probe_meta_t *m = &meta[job_count++];
-        memset(m, 0, sizeof(*m));
-        m->ts_peer = *tp;
-        snprintf(m->probe_url, sizeof(m->probe_url), "https://%s:%u/api/device",
-                 host, (unsigned)TR_TS_DEFAULT_HTTPS_PORT);
+    tr_probe_meta_t *meta = calloc(count, sizeof(*meta));
+    size_t job_count = 0, out_count = 0;
+    for (size_t i=0;i<count;++i) {
+        const tr_ts_peer_t *tp=&nodes[i];
+        if (!tp->same_owner) continue;
+        alpha_device_issue reason=alpha_node_issue(tp->online_known,tp->online,tp->expired,tp->os,tp->dns);
+        if (reason!=AR_OK || !meta) {
+            unavailable(&out_peers[out_count++],tp,reason!=AR_OK?reason:AR_UNREACHABLE);
+            continue;
+        }
+        tr_probe_meta_t *m=&meta[job_count++];
+        m->ts_peer=*tp;
+        snprintf(m->probe_url,sizeof(m->probe_url),"https://%s:%u/api/device",tp->dns,
+                 (unsigned)TR_TS_DEFAULT_HTTPS_PORT);
     }
 
     tr_curl_probe_item_t *items = NULL;
@@ -89,24 +96,30 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
 
     if (stop_flag && atomic_load(stop_flag)) {
         free(items);
+        free(meta);
         return 0;
     }
 
-    size_t out_count = 0;
     bool any_online = false;
 
-    for (size_t i = 0; items && i < job_count && out_count < max_peers; ++i) {
+    for (size_t i = 0; i < job_count; ++i) {
         const tr_probe_meta_t *m = &meta[i];
-        const tr_curl_probe_item_t *it = &items[i];
-        if (!it->ok || it->http_code != 200 || it->body_len == 0) continue;
+        const tr_curl_probe_item_t *it = items ? &items[i] : NULL;
+        if (!it || !it->ok || it->http_code != 200 || it->body_len == 0) {
+            unavailable(&out_peers[out_count++],&m->ts_peer,probe_issue(it));
+            continue;
+        }
 
         tr_jv_t *root = tr_json_parse(it->body, it->body_len);
         if (!tr_jv_is_obj(root)) {
+            unavailable(&out_peers[out_count++],&m->ts_peer,AR_INVALID);
             tr_json_free(root);
             continue;
         }
         const char *svc = tr_jv_str(tr_jv_get(root, "service"), "");
         if (strcmp(svc, "alpharemote") != 0 || !tr_jv_bool(tr_jv_get(root,"ready"),false)) {
+            unavailable(&out_peers[out_count++],&m->ts_peer,strcmp(svc,"alpharemote") ? AR_INVALID :
+                        alpha_host_issue(tr_jv_str(tr_jv_get(root,"reason"),"")));
             tr_json_free(root);
             continue;
         }
@@ -187,6 +200,7 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
         tr_json_free(root);
     }
     free(items);
+    free(meta);
 
     if (wol_update_count > 0) {
         (void)tr_wol_cache_merge_and_save(wol_updates, wol_update_count);
@@ -213,48 +227,36 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
         }
     }
 
-    /* Include offline desktop peers only if we have saved WoL/MAC metadata */
-    for (size_t i = 0; i < ts.peer_count && out_count < max_peers; ++i) {
-        const tr_ts_peer_t *tp = &ts.peers[i];
-        if (!is_desktop_os(tp->os) || tp->online) continue;
-        const tr_wol_cached_peer_t *cached =
-            tr_wol_cache_find_by_id_or_dns(wol_cache, wol_count, tp->id, tp->dns);
-        if (!cached) continue;
-
-        tr_panel_peer_t *dst = &out_peers[out_count++];
-        memset(dst, 0, sizeof(*dst));
-        snprintf(dst->id, sizeof(dst->id), "%s", tp->id);
-        snprintf(dst->hostname, sizeof(dst->hostname), "%s",
-                 cached->name[0] ? cached->name : (tp->hostname[0] ? tp->hostname : tp->dns));
-        snprintf(dst->dns, sizeof(dst->dns), "%s", tp->dns);
-        snprintf(dst->ipv4, sizeof(dst->ipv4), "%s", tp->ipv4);
-        snprintf(dst->ipv6, sizeof(dst->ipv6), "%s", tp->ipv6);
-        if (tp->dns[0]) {
-            snprintf(dst->url, sizeof(dst->url), "https://%s:%u",
-                     tp->dns, (unsigned)TR_TS_DEFAULT_HTTPS_PORT);
-        } else if (tp->ipv4[0]) {
-            snprintf(dst->url, sizeof(dst->url), "https://%s:%u",
-                     tp->ipv4, (unsigned)TR_TS_DEFAULT_HTTPS_PORT);
-        }
-        dst->online = false;
-        dst->wol_lan_count = (cached->lan_count <= TR_WOL_MAX_PEER_LANS) ? cached->lan_count : TR_WOL_MAX_PEER_LANS;
-        for (size_t li = 0; li < dst->wol_lan_count; ++li) {
-            dst->wol_lans[li] = cached->lans[li];
-        }
-        dst->can_wake = (dst->wol_lan_count > 0);
-        dst->is_desktop = (strcasecmp(cached->device_type, "laptop") != 0);
-        dst->latency_ms = -1;
-        dst->last_seen_epoch = tp->last_seen_epoch;
+    // Only a current, offline registration may inherit its own wake information.
+    for (size_t i=0;i<out_count;++i) {
+        tr_panel_peer_t *dst=&out_peers[i];
+        if (dst->issue!=AR_OFFLINE) continue;
+        const tr_wol_cached_peer_t *cached=tr_wol_cache_find_by_id_or_dns(wol_cache,wol_count,dst->id,NULL);
+        if (!cached || strcmp(cached->id,dst->id)!=0) continue;
+        if (cached->name[0]) snprintf(dst->hostname,sizeof(dst->hostname),"%s",cached->name);
+        dst->wol_lan_count=cached->lan_count<=TR_WOL_MAX_PEER_LANS ? cached->lan_count : TR_WOL_MAX_PEER_LANS;
+        memcpy(dst->wol_lans,cached->lans,dst->wol_lan_count*sizeof(*dst->wol_lans));
+        dst->can_wake=dst->wol_lan_count>0;
+        dst->is_desktop=strcasecmp(cached->device_type,"laptop")!=0;
     }
-
     if (out_count > 1) {
         qsort(out_peers, out_count, sizeof(tr_panel_peer_t), compare_panel_peers);
     }
     return out_count;
 }
 
-size_t alpha_discover_peers(tr_panel_peer_t *peers, size_t size) {
-    return probe_peers_discover(NULL,peers,size);
+int alpha_discover_peers(tr_panel_peer_t **peers,size_t *size) {
+    tr_ts_peer_t *nodes=NULL;
+    size_t n=0;
+    *size=0;
+    *peers=NULL;
+    if (tr_tailscale_owned(&nodes,&n)!=0) return -1;
+    if (!n) { free(nodes); return 0; }
+    *peers=calloc(n,sizeof(**peers));
+    if (!*peers) { free(nodes); return -1; }
+    *size=probe_owned(NULL,nodes,n,*peers);
+    free(nodes);
+    return 0;
 }
 
 static void merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fresh, size_t fresh_count) {
@@ -266,8 +268,6 @@ static void merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fres
     }
 
     if (fresh_count > TR_TS_MAX_PEERS) fresh_count = TR_TS_MAX_PEERS;
-    bool matched_prev[TR_TS_MAX_PEERS];
-    memset(matched_prev, 0, sizeof(matched_prev));
     st->peer_count = fresh_count;
     for (size_t i = 0; i < fresh_count; ++i) {
         st->peers[i] = fresh[i];
@@ -278,7 +278,6 @@ static void merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fres
                          (dst->dns[0] && strcmp(dst->dns, prev[k].dns) == 0) ||
                          (!dst->dns[0] && strcmp(dst->hostname, prev[k].hostname) == 0);
             if (match) {
-                matched_prev[k] = true;
                 dst->connecting_until_ms = prev[k].connecting_until_ms;
                 dst->waking_until_ms = prev[k].waking_until_ms;
                 dst->copied_until_ms = prev[k].copied_until_ms;
@@ -293,25 +292,17 @@ static void merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fres
         }
     }
 
-    bool kept_any = false;
-    for (size_t k = 0; k < prev_count && st->peer_count < TR_TS_MAX_PEERS; ++k) {
-        if (!matched_prev[k] && prev[k].online && prev[k].probe_misses < 1) {
-            tr_panel_peer_t kept = prev[k];
-            kept.probe_misses++;
-            st->peers[st->peer_count++] = kept;
-            kept_any = true;
-        }
-    }
-    if (kept_any && st->peer_count > 1) {
-        qsort(st->peers, st->peer_count, sizeof(tr_panel_peer_t), compare_panel_peers);
-    }
     tr_panel_sync_peer_incoming_flags(st);
 }
 
 static void *peer_probe_worker(void *arg) {
     tr_wl_panel_t *p = (tr_wl_panel_t *)arg;
     tr_panel_peer_t found[TR_TS_MAX_PEERS];
-    size_t count = probe_peers_discover(&p->probe_stop, found, TR_TS_MAX_PEERS);
+    tr_ts_peer_t *nodes=NULL;
+    size_t n=0,count=0;
+    if (tr_tailscale_owned(&nodes,&n)==0)
+        count=probe_owned(&p->probe_stop,nodes,n<TR_TS_MAX_PEERS?n:TR_TS_MAX_PEERS,found);
+    free(nodes);
 
     pthread_mutex_lock(&p->probe_mu);
     if (!atomic_load(&p->probe_stop)) {

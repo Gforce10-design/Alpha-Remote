@@ -195,16 +195,25 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
     srv.Get("/api/device", [&, ownerOf, isDirect, writeLanList](const Req& r, Res& res){
         const std::string caller = ownerOf(r);
         bool viewing = false;
+        bool sameOwner = false;
         if (!caller.empty()) {
             std::lock_guard lock(mutex);
+            if (!isDirect) {
+                sameOwner = std::any_of(net.peers.begin(),net.peers.end(),[&](const auto& n) {
+                    return n.sameOwner && std::find(n.ips.begin(),n.ips.end(),caller)!=n.ips.end();
+                });
+            }
             for (const auto& [sid, active] : sessions) {
                 if (active.owner == caller) { viewing = true; break; }
             }
         }
         auto doc = MutJsonDoc::object();
+        auto issue = !tr_auth_has_password(state.auth.get()) ? AR_PASSWORD :
+                     state.available().empty() ? AR_NO_DISPLAY : AR_OK;
+        if (sameOwner && issue != AR_OK) doc.root().set("reason", alpha_issue_code(issue));
         doc.root().set("service", "alpharemote")
                   .set("platform", "windows")
-                  .set("ready", tr_auth_has_password(state.auth.get()) && !state.available().empty())
+                  .set("ready", issue==AR_OK)
                   .set("name", deviceName())
                   .set("deviceType", deviceType())
                   .set("viewing", viewing);

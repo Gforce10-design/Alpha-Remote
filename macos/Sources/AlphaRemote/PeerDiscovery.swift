@@ -4,6 +4,7 @@ struct DesktopPeer: Sendable, Equatable {
     let id: String
     let name: String
     let available: Bool
+    let issue: PeerIssue?
     let latencyMs: Int?
     let networkPath: String?
     let viewing: Bool
@@ -19,7 +20,8 @@ struct DesktopPeer: Sendable, Equatable {
         case "phone", "mobile": return "iphone"
         case "tablet": return "ipad.landscape"
         case "desktop": return "desktopcomputer"
-        default: return "laptopcomputer"
+        case "laptop": return "laptopcomputer"
+        default: return platform=="android" || platform=="ios" ? "iphone" : "desktopcomputer"
         }
     }
 
@@ -39,8 +41,9 @@ struct DesktopPeer: Sendable, Equatable {
         return "\(source) → \(target)" + (viewOnly ? (korean ? " · 보기 전용" : " · View only") : "")
     }
 
+    var priority: Int { available ? (viewOnly ? 1 : 0) : (issue?.remoteOffline == true ? 3 : 2) }
     var primaryLAN: LANInterface? { lan.first }
-    var canWake: Bool { !lan.isEmpty }
+    var canWake: Bool { issue == .offline && !lan.isEmpty }
 
     init(
         id: String,
@@ -54,18 +57,20 @@ struct DesktopPeer: Sendable, Equatable {
         viewOnly: Bool = false,
         url: URL? = nil,
         lan: [LANInterface] = [],
-        lastSeen: Date? = nil
+        lastSeen: Date? = nil,
+        issue: PeerIssue? = nil
     ) {
         self.id = id
         self.name = name
         self.available = available
+        self.issue = available ? nil : issue ?? .offline
         self.latencyMs = latencyMs
         self.networkPath = networkPath
         self.viewing = viewing
         self.deviceType = deviceType
         self.platform = platform?.lowercased()
         self.viewOnly = viewOnly || platform?.lowercased() == "ios"
-        self.url = url
+        self.url = available ? url : nil
         self.lan = lan
         self.lastSeen = lastSeen
     }
@@ -119,30 +124,52 @@ enum PeerDiscovery {
 
     private static func sortedPeers(_ peers: [DesktopPeer]) -> [DesktopPeer] {
         peers.insertionSorted {
-            if $0.available != $1.available { return $0.available }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            if $0.priority != $1.priority { return $0.priority < $1.priority }
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
     }
 
-    @inline(never)
-    private static func parseOnlinePeer(
-        data: Data, response: URLResponse, node: TSAccess.Node, url: URL,
-        cached: CachedPeerWOL?, latencyMs: Int
-    ) -> DesktopPeer? {
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
+    static func cleanName(_ value: String) -> String {
+        String(value.replacingOccurrences(of: #"[\p{Cc}\p{Cf}\s]+"#, with:" ", options:.regularExpression)
+            .trimmingCharacters(in:.whitespacesAndNewlines).prefix(96))
+    }
+
+    static func unavailable(node: TSAccess.Node, issue: PeerIssue, cached: CachedPeerWOL?,
+                            recent: [String:String]) -> DesktopPeer {
+        let known = cleanName(recent[node.ID] ?? cached?.name ?? "")
+        return DesktopPeer(id:node.ID, name:known.isEmpty ? cleanName(node.deviceName) : known,
+            available:false, deviceType:cached?.deviceType, platform:node.OS,
+            lan:issue == .offline ? cached?.lan ?? [] : [], lastSeen:parseRFC3339(node.LastSeen), issue:issue)
+    }
+
+    static func interpret(node: TSAccess.Node, cached: CachedPeerWOL?, recent: [String:String],
+                          data: Data?, response: URLResponse?, error: Error?, latency: Int) -> DesktopPeer {
+        func unavailable(_ reason: PeerIssue) -> DesktopPeer {
+            Self.unavailable(node:node, issue:reason, cached:cached, recent:recent)
+        }
+        if let issue = node.inventoryIssue { return unavailable(issue) }
+        let status = (response as? HTTPURLResponse)?.statusCode
+        guard let url = node.url, error == nil, status == 200, let data,
               let dict = try? JSONObject.decode(data),
-              dict["service"] as? String == "alpharemote",
-              JSONObject.bool(dict, "ready") != false,
-              let name = dict["name"] as? String else { return nil }
-        let viewing = JSONObject.bool(dict, "viewing") ?? false
-        let deviceType = dict["deviceType"] as? String
+              dict["service"] as? String == "alpharemote" else {
+            return unavailable(error is PeerHTTP.DeadlineExceeded ? .timedOut : .response(status:status,error:error))
+        }
         let platform = (dict["platform"] as? String ?? node.OS).lowercased()
-        let viewOnly = JSONObject.bool(dict, "viewOnly") ?? (platform == "android" || platform == "ios")
+        guard ["macos","windows","linux","ios","android"].contains(platform) else {
+            return unavailable(.unsupported)
+        }
+        let name = cleanName(dict["name"] as? String ?? "")
+        let deviceType = dict["deviceType"] as? String
+        let ready = JSONObject.bool(dict, "ready") == true
         let lan = ((dict["lan"] as? [[String: Any]]) ?? []).compactMap(LANInterface.init(dictionary:))
-        return DesktopPeer(id: node.ID, name: name, available: true,
-                           latencyMs: latencyMs, networkPath: node.activeNetworkPath,
-                           viewing: viewing, deviceType: deviceType, platform: platform, viewOnly: viewOnly, url: url,
-                           lan: lan.isEmpty ? (cached?.lan ?? []) : lan)
+        return DesktopPeer(id: node.ID, name: name.isEmpty ? cleanName(node.deviceName) : name, available: ready,
+                           latencyMs: ready ? latency : nil, networkPath: node.activeNetworkPath,
+                           viewing: ready && JSONObject.bool(dict, "viewing") == true,
+                           deviceType: deviceType, platform: platform,
+                           viewOnly: JSONObject.bool(dict, "viewOnly") ?? (platform == "android" || platform == "ios"),
+                           url: url, lan: ready ? (lan.isEmpty ? cached?.lan ?? [] : lan) : [],
+                           issue: ready ? nil : .reason(dict["reason"] as? String))
     }
 
     static func parseRFC3339(_ raw: String?) -> Date? {
@@ -198,27 +225,31 @@ enum PeerDiscovery {
     }
 
     @inline(never)
-    private static func offlinePeer(node: TSAccess.Node, cached: CachedPeerWOL?, recent: [String: String]) -> DesktopPeer? {
-        let lastSeen = parseRFC3339(node.LastSeen)
-        if let cached {
-            return DesktopPeer(id: node.ID, name: recent[node.ID] ?? cached.name, available: false,
-                               deviceType: cached.deviceType, url: node.url, lan: cached.lan, lastSeen: lastSeen)
-        }
-        return recent[node.ID].map { DesktopPeer(id: node.ID, name: $0, available: false, url: node.url, lastSeen: lastSeen) }
-    }
-
-    @inline(never)
-    private static func finalizeDiscoveredPeers(
+    static func finalizeDiscoveredPeers(
         probed: [DesktopPeer], latestNodes: [TSAccess.Node], wolCacheURL: URL
     ) -> [DesktopPeer] {
-        var latestByID: [String: TSAccess.Node] = [:]
-        for n in latestNodes { latestByID[n.ID] = n }
-        let finalPeers = sortedPeers(probed.map { peer in
-            guard peer.available, let node = latestByID[peer.id] else { return peer }
-            return DesktopPeer(id: peer.id, name: peer.name, available: true,
-                               latencyMs: peer.latencyMs, networkPath: node.activeNetworkPath ?? peer.networkPath,
-                               viewing: peer.viewing, deviceType: peer.deviceType, platform: peer.platform, viewOnly: peer.viewOnly, url: peer.url ?? node.url,
-                               lan: peer.lan)
+        // Results are asynchronous. A removed peer or a previous account must
+        // never be kept alive by a late HTTP reply.
+        let previous = Dictionary(probed.map { ($0.id,$0) }, uniquingKeysWith:{ _,last in last })
+        var seen = Set<String>()
+        let finalPeers = sortedPeers(latestNodes.compactMap { node -> DesktopPeer? in
+            guard node.sameOwner, seen.insert(node.ID).inserted else {return nil}
+            guard let peer = previous[node.ID] else {
+                return unavailable(node:node,issue:node.inventoryIssue ?? .checking,cached:nil,recent:[:])
+            }
+            if let issue=node.inventoryIssue {
+                if peer.issue == issue {return peer}
+                return DesktopPeer(id:node.ID,name:peer.name,available:false,
+                    deviceType:peer.deviceType,platform:node.OS,lan:issue == .offline ? peer.lan : [],
+                    lastSeen:parseRFC3339(node.LastSeen),issue:issue)
+            }
+            if peer.issue?.remoteOffline==true || (peer.available && peer.url != node.url) {
+                return unavailable(node:node,issue:.checking,cached:nil,recent:[:])
+            }
+            guard peer.available else{return peer}
+            return DesktopPeer(id:peer.id,name:peer.name,available:true,latencyMs:peer.latencyMs,
+                networkPath:node.activeNetworkPath ?? peer.networkPath, viewing:peer.viewing,
+                deviceType:peer.deviceType,platform:peer.platform,viewOnly:peer.viewOnly,url:peer.url,lan:peer.lan)
         })
         WakeOnLAN.cacheOnlinePeers(finalPeers, to: wolCacheURL)
         return finalPeers
@@ -261,10 +292,8 @@ enum PeerDiscovery {
                     return
                 }
             }
-            let desktopNodes = nodes.filter {
-                ["macos", "windows", "linux"].contains($0.OS.lowercased()) ||
-                ($0.sameOwner && ["ios", "android"].contains($0.OS.lowercased()))
-            }
+            var seen = Set<String>()
+            let desktopNodes = nodes.filter { $0.sameOwner && seen.insert($0.ID).inserted }
             let cachedWOL = WakeOnLAN.loadCachedPeers(from: wolCacheURL)
             final class Collector: @unchecked Sendable {
                 let lock = NSLock()
@@ -273,8 +302,7 @@ enum PeerDiscovery {
             let collector = Collector()
             let group = DispatchGroup()
 
-            let record: @Sendable (DesktopPeer?) -> Void = { peer in
-                guard let peer else { return }
+            let record: @Sendable (DesktopPeer) -> Void = { peer in
                 let partialSnapshot: [DesktopPeer]? = collector.lock.withLock {
                     collector.peers.append(peer)
                     return (peer.available && onPartial != nil) ? sortedPeers(collector.peers) : nil
@@ -286,45 +314,33 @@ enum PeerDiscovery {
 
             for node in desktopNodes {
                 let cached = cachedWOL[node.ID]
-                if node.Online, let url = node.url {
+                if node.inventoryIssue == nil, let url = node.url {
                     group.enter()
                     let request = URLRequest(url: url.appendingPathComponent("api/device"),
                                              cachePolicy: .reloadIgnoringLocalCacheData,
                                              timeoutInterval: 2)
                     let started = CFAbsoluteTimeGetCurrent()
-                    PeerHTTP.shared.send(request, deadline: 4) { data, response, _ in
-                        if let data, let response {
-                            let ms = max(1, Int(((CFAbsoluteTimeGetCurrent() - started) * 1000).rounded()))
-                            if let peer = parseOnlinePeer(data: data, response: response, node: node, url: url, cached: cached, latencyMs: ms) {
-                                if ms > 100, onPartial == nil {
-                                    let warmStart = CFAbsoluteTimeGetCurrent()
-                                    PeerHTTP.shared.send(request, deadline: 4) { _, warmResp, _ in
-                                        var finalPeer = peer
-                                        if (warmResp as? HTTPURLResponse)?.statusCode == 200 {
-                                            let warmMs = max(1, Int(((CFAbsoluteTimeGetCurrent() - warmStart) * 1000).rounded()))
-                                            finalPeer = DesktopPeer(id: peer.id, name: peer.name, available: true,
-                                                                    latencyMs: warmMs, networkPath: peer.networkPath,
-                                                                    viewing: peer.viewing, deviceType: peer.deviceType,
-                                                                    platform: peer.platform, viewOnly: peer.viewOnly, url: peer.url, lan: peer.lan)
-                                        }
-                                        record(finalPeer)
-                                        group.leave()
-                                    }
-                                    return
-                                }
-                                record(peer)
+                    PeerHTTP.shared.send(request, deadline: 4) { data, response, error in
+                        let ms = max(1, Int(((CFAbsoluteTimeGetCurrent() - started) * 1000).rounded()))
+                        let peer = interpret(node:node,cached:cached,recent:recent,data:data,
+                                             response:response,error:error,latency:ms)
+                        if peer.available, ms > 100, onPartial == nil {
+                            let warmStart = CFAbsoluteTimeGetCurrent()
+                            PeerHTTP.shared.send(request, deadline: 4) { data, response, error in
+                                let warmMs = max(1, Int(((CFAbsoluteTimeGetCurrent() - warmStart) * 1000).rounded()))
+                                record(interpret(node:node,cached:cached,recent:recent,data:data,
+                                                 response:response,error:error,latency:warmMs))
                                 group.leave()
-                                return
                             }
+                        } else {
+                            record(peer)
+                            group.leave()
                         }
-                        record(offlinePeer(node: node, cached: cached, recent: recent))
-                        group.leave()
                     }
                 } else {
-                    record(offlinePeer(node: node, cached: cached, recent: recent))
+                    record(unavailable(node:node,issue:node.inventoryIssue ?? .missingAddress,cached:cached,recent:recent))
                 }
             }
-
             group.notify(queue: DispatchQueue.global(qos: .utility)) {
                 let probed = collector.lock.withLock { collector.peers }
                 let latestNodes: [TSAccess.Node]

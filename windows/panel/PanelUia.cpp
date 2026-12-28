@@ -49,7 +49,8 @@ std::wstring automationIdFor(int id) {
     default: break;
     }
     if (id >= FirstPeer && size_t(id - FirstPeer) < peers.size()) {
-        return L"Peer:" + peers[id - FirstPeer].dns;
+        const auto& p = peers[id - FirstPeer];
+        return L"Peer:" + (p.dns.empty() ? wide(p.id) : p.dns);
     }
     return L"Control" + std::to_wstring(id);
 }
@@ -65,6 +66,11 @@ std::wstring nameFor(int id) {
     default: break;
     }
     if (id >= FirstPeer && size_t(id - FirstPeer) < peers.size()) {
+        const auto& peer=peers[id-FirstPeer];
+        if (!peer.available && !stalePeers)
+            return peer.name + L" · " + wide(alpha_issue_label(peer.issue,model.language=="ko"));
+        if (peer.viewOnly && !stalePeers)
+            return peer.name + (model.language=="ko"?L" · 보기 전용":L" · View only");
         return tv::i18n::format(
             T(stalePeers ? tv::i18n::Key::DeviceAccessibleLastSeenFmt : tv::i18n::Key::DeviceAccessibleOnlineFmt),
             L"{name}", peers[id - FirstPeer].name);
@@ -229,7 +235,8 @@ class PanelItemProvider final : public IRawElementProviderSimple,
 public:
     static PanelItemProvider *create(PanelRootProvider *root, int id) {
         if (id >= FirstPeer && size_t(id - FirstPeer) < peers.size()) {
-            return new PanelItemProvider(root, FirstPeer, peers[id - FirstPeer].dns);
+            const auto& peer=peers[id-FirstPeer];
+            return new PanelItemProvider(root, FirstPeer, peer.id.empty() ? peer.dns : wide(peer.id));
         }
         return new PanelItemProvider(root, id, {});
     }
@@ -446,7 +453,7 @@ private:
         if (!root_ || !root_->hwnd()) return -1;
         if (!peerDns_.empty()) {
             for (size_t i = 0; i < peers.size(); ++i) {
-                if (peers[i].dns == peerDns_) {
+                if ((peers[i].id.empty() ? peers[i].dns : wide(peers[i].id)) == peerDns_) {
                     int idx = FirstPeer + int(i);
                     return (idx < int(controls.size()) && controls[idx].visible) ? idx : -1;
                 }
