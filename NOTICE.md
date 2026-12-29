@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.4.1 for Android and iOS, 29 December 2026
+
+Mobile hosts send the negotiated RTP playout-delay extension, adapting the maximum delay to receiver-reported video jitter and packet loss. Receivers that omit the extension keep their normal playback path.
+
 ## Alpha Remote 1.4.0 for Android and iOS, 29 December 2026
 
 Mobile hosts can keep a device-local password verifier using Android Keystore or the iOS Keychain. Viewer sessions and temporary passwords remain transient. The mobile sender timestamps each H.264 access unit at emission and distinguishes video acknowledgement from refresh requests. Android-host playback adapts its queue to current network conditions.

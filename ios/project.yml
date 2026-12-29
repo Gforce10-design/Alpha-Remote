@@ -17,8 +17,8 @@ targets:
       base:
         PRODUCT_NAME: Alpha Remote
         PRODUCT_BUNDLE_IDENTIFIER: kr.local.alpharemote
-        CURRENT_PROJECT_VERSION: 16
-        MARKETING_VERSION: 1.4.0
+        CURRENT_PROJECT_VERSION: 17
+        MARKETING_VERSION: 1.4.1
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: App/AlphaHost.h
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

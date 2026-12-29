@@ -19,19 +19,21 @@ import (
 )
 
 type mobileSession struct {
-	pc        *webrtc.PeerConnection
-	track     *webrtc.TrackLocalStaticRTP
-	id        string
-	grant     uint64
-	peer      string
-	connected atomic.Bool
-	keyframe  atomic.Bool
-	ended     atomic.Bool
-	created   time.Time
-	frames    atomic.Uint64
-	videoMu   sync.Mutex
-	clock     frameClock
-	packets   rtp.Packetizer
+	pc           *webrtc.PeerConnection
+	track        *webrtc.TrackLocalStaticRTP
+	id           string
+	grant        uint64
+	peer         string
+	connected    atomic.Bool
+	keyframe     atomic.Bool
+	ended        atomic.Bool
+	created      time.Time
+	frames       atomic.Uint64
+	videoMu      sync.Mutex
+	clock        frameClock
+	packets      rtp.Packetizer
+	playoutID    uint8
+	playoutBound atomic.Uint32
 }
 
 // These are normalized UI actions, not key codes for a privileged input device.
@@ -124,6 +126,10 @@ func rtcAPI(conn net.PacketConn, loopback bool) (*webrtc.API, ice.UDPMux, error)
 		mux.Close()
 		return nil, nil, err
 	}
+	if err := codecs.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: playoutURI}, webrtc.RTPCodecTypeVideo); err != nil {
+		mux.Close()
+		return nil, nil, err
+	}
 	registry := &interceptor.Registry{}
 	if err := webrtc.RegisterDefaultInterceptors(codecs, registry); err != nil {
 		mux.Close()
@@ -152,7 +158,7 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 		return "", "", err
 	}
 	s := &mobileSession{pc: pc, id: randomID(), grant: id, peer: peer, track: track, created: time.Now()}
-	s.packets = rtp.NewPacketizerWithOptions(1200, &codecs.H264Payloader{}, rtp.NewRandomSequencer(), 90000)
+	s.packets = rtp.NewPacketizerWithOptions(1192, &codecs.H264Payloader{}, rtp.NewRandomSequencer(), 90000)
 	s.keyframe.Store(true)
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		s.connected.Store(state == webrtc.PeerConnectionStateConnected)
@@ -198,7 +204,9 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 				return
 			}
 			for _, r := range reports {
-				switch r.(type) {
+				switch report := r.(type) {
+				case *rtcp.ReceiverReport:
+					s.observeReception(report.Reports)
 				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
 					s.keyframe.Store(true)
 				}
@@ -218,6 +226,7 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 	case <-time.After(4 * time.Second):
 		return "", "", errors.New("ICE timeout")
 	}
+	s.playoutID = selectedPlayout(sender.GetParameters().HeaderExtensions)
 	h.mu.Lock()
 	old := h.viewer
 	if !h.active || !h.auth.valid(id) || (old != nil && !old.ended.Load() && old.grant != id) {
@@ -295,6 +304,7 @@ func (h *host) sendVideo(frame []byte, keyframe bool) {
 		return
 	}
 	for _, p := range packets {
+		s.markPlayout(p)
 		if err := s.track.WriteRTP(p); err != nil {
 			s.keyframe.Store(true)
 			return
