@@ -85,6 +85,7 @@ public final class ScreenShareService extends Service {
             if (pending==null||consent==null){cancelPending();stopSelf();return START_NOT_STICKY;}
             secret=pending;
             pending=null;
+            RemoteTouch.clearPress();
             controlling=requestedTouch && RemoteTouch.available();
             requestedTouch=false;
             running=true;
@@ -216,6 +217,7 @@ public final class ScreenShareService extends Service {
     }
     @Override public void onDestroy(){
         controlling=false;
+        RemoteTouch.clearPress();
         closing.set(true);
         main.removeCallbacks(check);
         cancelPending();

@@ -144,6 +144,9 @@ public final class ShareActivity extends ComponentActivity {
             default:break;
             }
         });
+        findViewById(R.id.lowerShare).setOnClickListener(v -> {
+            if (ScreenShareService.running && hasWindowFocus()) moveTaskToBack(true);
+        });
         stop.setOnClickListener(v -> {
             field.getText().clear();
             control.setChecked(false);
@@ -159,6 +162,9 @@ public final class ShareActivity extends ComponentActivity {
         control.setVisibility(ready?View.VISIBLE:View.GONE);
         access.setVisibility(ready&&!RemoteTouch.available()?View.VISIBLE:View.GONE);
         start.setVisibility(sharing?View.GONE:View.VISIBLE);
+        findViewById(R.id.lowerShare).setVisibility(sharing ? View.VISIBLE : View.GONE);
+        findViewById(R.id.lowerHint).setVisibility(sharing && ScreenShareService.controlling &&
+            isInMultiWindowMode() ? View.VISIBLE : View.GONE);
         boolean retry = phase.equals("error") || phase.equals("https-required") ||
                 (phase.startsWith("cert-") && !phase.equals("cert-limit"));
         start.setEnabled(!requesting && (ready||phase.equals("login")||phase.equals("off")||retry));
@@ -193,9 +199,14 @@ public final class ShareActivity extends ComponentActivity {
             });
         }
     }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        SharingWindow.focusChanged(this,focused);
+    }
     @Override protected void onResume() { super.onResume(); handler.post(refresh); }
     @Override protected void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
     @Override protected void onDestroy() {
+        SharingWindow.focusChanged(this,false);
         field.getText().clear();
         if (isFinishing() && !ScreenShareService.running && !ScreenShareService.hasPending())
             ShareEngine.work.execute(ShareEngine::stop);

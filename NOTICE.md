@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.9 for Android, 29 December 2026
+
+A single remote tap outside a focused, floating Alpha Remote sharing window can move the sharing task to the back. The tap is consumed. No new permissions or window-content access are required.
+
 ## Alpha Remote 1.3.8, 29 December 2026
 
 The client distinguishes physical devices, app registrations and locally hidden entries. Active mobile hosts can provide the same owner's matching Tailscale VPN node ID as a display hint. The native lists retain the verified sharing origin and display setup guidance. Desktop password prompts and support links now use the fork's name.

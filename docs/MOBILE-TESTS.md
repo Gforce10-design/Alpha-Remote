@@ -74,3 +74,13 @@ xcodebuild -project ios/AlphaRemote.xcodeproj -scheme AlphaRemote -sdk iphonesim
 ```
 
 실기기용은 프로젝트의 Signing & Capabilities에서 본인의 개발 팀과 기기에 맞는 서명 프로필을 사용합니다. 서명하지 않은 IPA는 실기기에 바로 설치할 수 없습니다.
+
+## Android 공유 창 겹침 시험
+
+개인 데이터가 없고 계정 등록과 화면 공유를 하지 않은 API 36 태블릿 에뮬레이터에서만 진행합니다. 2560×1600 가로 화면에서 시계 앱을 멀티윈도우 모드로 열고 시계 앱의 창에 (300, 620)이 포함되게 합니다. 본문에 나온 로컬 빌드와 계측 APK를 설치합니다.
+
+```sh
+adb shell am instrument -w -e sharingWindow yes kr.local.alpharemote.test/kr.local.alpharemote.MobileTest
+```
+
+계측 APK에서만 원격 탭의 좌표와 공유 상태를 모의합니다. 보기 전용, 창 내부, 가장자리 탭은 창을 유지해야 합니다. 정상 외부 탭에서 공유 작업이 종료되지 않고 초점이 뒤쪽 시계 앱으로 옮겨 가야 합니다. Android 화면 캡처나 접근성 권한 승인은 사용하지 않습니다. 물리 기기의 영상 전송과 터치 시험은 별도입니다.

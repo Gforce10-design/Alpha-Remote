@@ -362,14 +362,20 @@ public final class MainActivity extends ComponentActivity {
         refreshDiscovery();
     }
 
+    boolean sharingHome() {
+        return viewer==null && home!=null && home.isShown() && home.findViewById(R.id.sharingBanner).isShown();
+    }
+
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        SharingWindow.focusChanged(this,focused);
         if (!focused && viewer != null) {
             // A DeX window can lose focus without the activity being paused.
             viewer.evaluateJavascript("window.dispatchEvent(new Event('blur'))", null);
         }
     }
     @Override protected void onDestroy() {
+        SharingWindow.focusChanged(this,false);
         started = false;
         root.removeCallbacks(shareCheck);
         stopDiscovery();

@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class MobileTest extends Instrumentation {
     private static final String ORIGIN = "https://mobile.test/";
     private boolean shareSetup;
+    private boolean sharingWindow;
     private boolean shareForm;
     private boolean external;
     private boolean realTime;
@@ -132,6 +133,7 @@ public final class MobileTest extends Instrumentation {
     }
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        sharingWindow = args != null && "yes".equals(args.getString("sharingWindow"));
         shareSetup = args != null && "yes".equals(args.getString("checkShareSetup"));
         shareForm = args != null && "yes".equals(args.getString("checkShareForm"));
         external = args != null && "yes".equals(args.getString("secondaryDisplay"));
@@ -165,7 +167,10 @@ public final class MobileTest extends Instrumentation {
                 throw new IllegalArgumentException("unknown callback probe");
             if (realTime && reloadDisplay)
                 throw new IllegalArgumentException("run fiveMinutes and reloadDisplay separately");
-            if (shareForm) {
+            if (sharingWindow) {
+                SharingWindowFixture.run(this);
+                result.putString("mobile", "PASS - sharing window lowered without forwarding the first tap");
+            } else if (shareForm) {
                 checkShareForm();
                 result.putString("mobile", "PASS - one-use touch, notification denial and projection cancellation, no sharing requested");
             } else if (preview != null) {

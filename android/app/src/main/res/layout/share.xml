@@ -23,6 +23,10 @@
         <Button android:id="@+id/access" style="@style/Action" android:visibility="gone" android:text="@string/touch_permission"
             android:background="@drawable/surface" android:layout_marginBottom="12dp"/>
         <Button android:id="@+id/shareStart" style="@style/Action" android:text="@string/prepare_share"/>
+        <TextView android:id="@+id/lowerHint" style="@style/Caption" android:text="@string/lower_hint"
+            android:visibility="gone" android:layout_marginBottom="12dp"/>
+        <Button android:id="@+id/lowerShare" style="@style/Action" android:text="@string/lower_share"
+            android:visibility="gone"/>
         <Button android:id="@+id/shareStop" style="@style/Action" android:text="@string/stop_share"
             android:backgroundTint="#B33045" android:layout_marginTop="12dp" android:visibility="gone"/>
         <TextView style="@style/Caption" android:text="@string/share_safety" android:layout_marginTop="18dp" android:textSize="14sp"/>

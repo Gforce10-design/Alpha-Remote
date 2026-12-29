@@ -82,6 +82,8 @@
     <string name="session_secret">이번 공유 비밀번호 (8자 이상)</string>
     <string name="short_password">비밀번호를 8자 이상 입력하세요.</string>
     <string name="request_share">화면 공유 승인 요청</string>
+    <string name="lower_share">공유 유지하고 창 내리기</string>
+    <string name="lower_hint">원격 화면에서 이 창 바깥을 한 번 탭하면 공유 창이 내려갑니다. 뒤쪽 앱을 조작하려면 다시 탭하세요.</string>
     <string name="stop_share">공유 중지</string>
     <string name="share_cancelled">화면을 공유하지 않았습니다.</string>
     <string name="touch_opt_in">이번 공유에 한해 원격 터치 허용</string>

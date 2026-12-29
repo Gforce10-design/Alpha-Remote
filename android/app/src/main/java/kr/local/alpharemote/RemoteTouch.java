@@ -17,11 +17,15 @@ import java.nio.charset.StandardCharsets;
 public final class RemoteTouch extends AccessibilityService {
     private static RemoteTouch instance;
     private boolean permitted;
+    private final ShareWindowTap windowTap=new ShareWindowTap();
+    static void clearPress() {
+        if (instance!=null) {instance.pressed=0;instance.windowTap.reset();}
+    }
     private float downX,downY;
     private long pressed;
     @Override protected void onServiceConnected(){instance=this;}
     @Override public void onDestroy(){if(instance==this)instance=null;super.onDestroy();}
-    @Override public void onInterrupt(){permitted=false;pressed=0;}
+    @Override public void onInterrupt(){permitted=false;pressed=0;windowTap.reset();}
     @Override public void onAccessibilityEvent(AccessibilityEvent event){
         if (event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         String app=String.valueOf(event.getPackageName());
@@ -30,23 +34,44 @@ public final class RemoteTouch extends AccessibilityService {
             !app.contains("permissioncontroller") && !app.contains("packageinstaller") &&
             !app.contains("credential") && !app.contains("keyguard") && !app.contains("droidpod");
         pressed=0;
+        windowTap.reset();
     }
     static boolean available(){return instance!=null;}
     static void deliver(byte[] data) {
         RemoteTouch receiver=instance;
         if (receiver==null || !ScreenShareService.controlling ||
-                receiver.getSystemService(KeyguardManager.class).isDeviceLocked()) return;
+                receiver.getSystemService(KeyguardManager.class).isDeviceLocked()) {clearPress(); return;}
         try{
             JSONArray list=new JSONArray(new String(data, StandardCharsets.UTF_8));
             for(int i=0;i<list.length();i++)receiver.input(list.getJSONObject(i));
-        } catch (Exception ignored) {receiver.pressed=0;}
+        } catch (Exception ignored) {clearPress();}
     }
     @SuppressWarnings("deprecation")
     private void input(JSONObject event) {
-        if (!ScreenShareService.running || !ScreenShareService.controlling) return;
+        if (!ScreenShareService.running || !ScreenShareService.controlling) {
+            windowTap.reset(); pressed=0; return;
+        }
         String kind=event.optString("kind");
         String key=event.optString("key");
-        if (kind.equals("key") && key.equals("Home")) {performGlobalAction(GLOBAL_ACTION_HOME);return;}
+        if (kind.equals("key") && key.equals("Home")) {
+            windowTap.reset(); pressed=0;
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            return;
+        }
+        var front=SharingWindow.front();
+        if (front!=null) {
+            // The settings UI stays protected. Only lower this app's task.
+            // Wait for a new eligible focus event before accepting gestures.
+            permitted=false;
+            pressed=0;
+            if (windowTap.input(kind,event.optDouble("x",Double.NaN),event.optDouble("y",Double.NaN),
+                    SystemClock.uptimeMillis(),SharingWindow.frame(front)) &&
+                    front==SharingWindow.front()) {
+                front.moveTaskToBack(true);
+            }
+            return;
+        }
+        windowTap.reset();
         if (!permitted) return;
         Point size=new Point();
         getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(size);
