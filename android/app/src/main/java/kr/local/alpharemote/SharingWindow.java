@@ -14,7 +14,10 @@ final class SharingWindow {
     private SharingWindow() {}
 
     static void focusChanged(Activity activity,boolean focused) {
-        if (focused) current=new WeakReference<>(activity);
+        if (focused) {
+            current=new WeakReference<>(activity);
+            RemoteTouch.protectSharingWindow();
+        }
         else if (current.get()==activity) current.clear();
         else return;
         ++focus;

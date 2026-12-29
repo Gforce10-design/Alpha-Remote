@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.11 for Android, 29 December 2026
+
+The Android host keeps the current eligible window through repeated focus events and rejects stale presses on actual window changes. Only window-state notifications are requested. Protected screens remain blocked and no window contents are read.
+
 ## Alpha Remote 1.3.10 for Android, 29 December 2026
 
 The Android host refreshes the existing virtual display surface when the connected viewer needs a keyframe and the display is idle. The original user consent and capture lifetime are preserved. No previous frame is stored for replay.

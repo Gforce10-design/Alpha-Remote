@@ -16,25 +16,26 @@ import java.nio.charset.StandardCharsets;
 /** Explicit, attended remote assistance. No window-content or notification access. */
 public final class RemoteTouch extends AccessibilityService {
     private static RemoteTouch instance;
-    private boolean permitted;
+    private final TouchTarget target = new TouchTarget();
     private final ShareWindowTap windowTap=new ShareWindowTap();
     static void clearPress() {
         if (instance!=null) {instance.pressed=0;instance.windowTap.reset();}
+    }
+    static void protectSharingWindow() {
+        if (instance!=null) instance.target.block();
+        clearPress();
     }
     private float downX,downY;
     private long pressed;
     @Override protected void onServiceConnected(){instance=this;}
     @Override public void onDestroy(){if(instance==this)instance=null;super.onDestroy();}
-    @Override public void onInterrupt(){permitted=false;pressed=0;windowTap.reset();}
+    @Override public void onInterrupt(){target.block();pressed=0;windowTap.reset();}
     @Override public void onAccessibilityEvent(AccessibilityEvent event){
         if (event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-        String app=String.valueOf(event.getPackageName());
-        permitted = app.contains(".") && !app.equals(getPackageName()) &&
-            !app.contains("settings") && !app.contains("systemui") &&
-            !app.contains("permissioncontroller") && !app.contains("packageinstaller") &&
-            !app.contains("credential") && !app.contains("keyguard") && !app.contains("droidpod");
-        pressed=0;
-        windowTap.reset();
+        if (target.window(String.valueOf(event.getPackageName()),event.getWindowId(),getPackageName())) {
+            pressed=0;
+            windowTap.reset();
+        }
     }
     static boolean available(){return instance!=null;}
     static void deliver(byte[] data) {
@@ -59,10 +60,10 @@ public final class RemoteTouch extends AccessibilityService {
             return;
         }
         var front=SharingWindow.front();
+        boolean canDispatch=target.canTouch(front!=null);
         if (front!=null) {
-            // The settings UI stays protected. Only lower this app's task.
-            // Wait for a new eligible focus event before accepting gestures.
-            permitted=false;
+            // Never forward a sharing-window input. A focus update for the
+            // destination may arrive before the outgoing animation finishes.
             pressed=0;
             if (windowTap.input(kind,event.optDouble("x",Double.NaN),event.optDouble("y",Double.NaN),
                     SystemClock.uptimeMillis(),SharingWindow.frame(front)) &&
@@ -72,7 +73,7 @@ public final class RemoteTouch extends AccessibilityService {
             return;
         }
         windowTap.reset();
-        if (!permitted) return;
+        if (!canDispatch) return;
         Point size=new Point();
         getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(size);
         float x=(float)event.optDouble("x",0)*(size.x-1);
