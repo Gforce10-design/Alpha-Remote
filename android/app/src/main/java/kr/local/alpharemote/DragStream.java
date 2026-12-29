@@ -32,7 +32,7 @@ final class DragStream {
     void down(float x,float y,long now) {
         if (finger!=null) cancel();
         if (pending.size()>=3) return;
-        finger=new Press(x,y,now);
+        finger=new Press(Math.round(x),Math.round(y),now);
         pending.addLast(finger);
     }
     void move(float x,float y,long now) { point(x,y,now,false); }
@@ -43,7 +43,11 @@ final class DragStream {
         if (p==null) return;
         if (now<p.began || now-p.began>10000) {cancel();return;}
         p.updated=now;
-        p.x=x;p.y=y;
+        // GestureDescription samples whole screen pixels. Supplying a
+        // continuation entirely inside one pixel creates no MotionEvent,
+        // so Android reports the whole gesture as cancelled. Quantize
+        // before coalescing, and always allow the final UP at rest.
+        p.x=Math.round(x);p.y=Math.round(y);
         if (finishing) {finger=null;p.ended=true;}
         pump();
     }
@@ -65,7 +69,7 @@ final class DragStream {
         Press p=pending.peek();
         if (p==null || busy) return;
         double distance=Math.hypot(p.x-p.sentX,p.y-p.sentY);
-        if (!p.ended && distance<=(p.started?0.5:5)) return;
+        if (!p.ended && distance<=(p.started?0:5)) return;
         boolean first=!p.started, last=p.ended;
         if (first && last && distance<=5) {p.x=p.sentX;p.y=p.sentY;}
         long duration=first && last ? Math.max(55,Math.min(1600,p.updated-p.began)) : last ? 12 : 18;

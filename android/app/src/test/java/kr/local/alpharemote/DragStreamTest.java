@@ -79,4 +79,43 @@ public class DragStreamTest {
         s.tick(5200,true);assertTrue(d.steps.get(2).last());d.complete(true);
         assertFalse(s.active());
     }
+    @Test public void slowDragSkipsRepeatedPixelsAndStillReleasesInPlace() {
+        var d=new Device();var stream=new DragStream(d);
+        stream.down(5,10,0);
+        stream.move(30.6f,10.2f,16);
+        d.complete(true);
+        // Both positions are pixel (31,10). Even though the change is
+        // greater than half a pixel, Android cannot produce a MOVE here.
+        stream.move(31.4f,10.2f,32);
+        assertEquals(1,d.steps.size());
+        stream.move(31.52f,10.2f,48);
+        assertEquals(2,d.steps.size());
+        assertEquals(31,d.steps.get(1).x0(),0);
+        assertEquals(32,d.steps.get(1).x1(),0);
+        d.complete(true);
+        stream.up(32.35f,10.2f,810);
+        var end=d.steps.get(2);
+        assertTrue(end.last());
+        assertEquals(end.x0(),end.x1(),0);
+        d.complete(true);assertFalse(stream.active());
+    }
+    @Test public void coalescedFractionalMovementNeverDispatchesAnEmptyContinuation() {
+        var d=new Device();var s=new DragStream(d);
+        s.down(810.13f,642.77f,0);
+        s.move(840.13f,681.48f,10);
+        for(int k=1;k<=300;k++){
+            s.move(840.13f+k*.13f,681.48f+k*.11f,10+k*12);
+            if(k%3==0 && d.pending!=null)d.complete(true);
+        }
+        s.up(879.13f,714.48f,3800);
+        while(d.pending!=null)d.complete(true);
+        int ends=0;
+        for(var step:d.steps){
+            if(step.last()){ends++;continue;}
+            assertTrue(Math.round(step.x0())!=Math.round(step.x1()) ||
+                       Math.round(step.y0())!=Math.round(step.y1()));
+        }
+        assertEquals(1,ends);
+        assertFalse(s.active());
+    }
 }
