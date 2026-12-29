@@ -446,6 +446,10 @@ final class PeerRow {
     private let connectButton: ModernButton
     private let wakeButton: ModernButton
     private let pin = HubActionControl()
+    private let details = HubActionControl()
+    private var hiddenFromList = false
+    private let onDetails: ((DesktopPeer) -> Void)?
+    private let onRestore: ((DesktopPeer) -> Void)?
     private let star = NSImageView()
 
     init(
@@ -459,9 +463,13 @@ final class PeerRow {
         onWake: @escaping (DesktopPeer) -> Void,
         onCopyURL: @escaping (DesktopPeer) -> Void,
         onOpenTroubleshooting: @escaping () -> Void,
-        onFavorite: ((DesktopPeer) -> Void)? = nil
+        onFavorite: ((DesktopPeer) -> Void)? = nil,
+        onDetails: ((DesktopPeer) -> Void)? = nil,
+        onRestore: ((DesktopPeer) -> Void)? = nil
     ) {
         self.currentPeer = peer
+        self.onDetails = onDetails
+        self.onRestore = onRestore
         self.onConnect = onConnect
         self.onWake = onWake
         self.onCopyURL = onCopyURL
@@ -515,11 +523,14 @@ final class PeerRow {
         nameLabel.pinEdges(to: nameButton)
         nameButton.onClick = { [weak self] in
             guard let self else { return }
-            self.onCopyURL(self.currentPeer)
+            if self.currentPeer.available && !self.hiddenFromList { self.onCopyURL(self.currentPeer) }
+            else { self.onDetails?(self.currentPeer) }
         }
         connectButton.onClick = { [weak self] in
             guard let self else { return }
-            self.onConnect(self.currentPeer)
+            if self.hiddenFromList {self.onRestore?(self.currentPeer)}
+            else if !self.currentPeer.available { self.onDetails?(self.currentPeer) }
+            else {self.onConnect(self.currentPeer)}
         }
         wakeButton.onClick = { [weak self] in
             guard let self else { return }
@@ -546,7 +557,22 @@ final class PeerRow {
             guard let self else{return}
             onFavorite?(self.currentPeer)
         }
-        let row = HubTheme.makeStack([badge.view, textStack, spacer, pin, connectButton, wakeButton], orientation: .horizontal, alignment: .centerY, spacing: 12)
+        details.translatesAutoresizingMaskIntoConstraints=false
+        let info=NSImageView()
+        info.translatesAutoresizingMaskIntoConstraints=false
+        info.image=HubTheme.symbolImage("info.circle",size:15,weight:.regular)
+        info.contentTintColor = .secondaryLabelColor
+        details.addSubview(info)
+        info.pinEdges(to:details,inset:4)
+        details.widthAnchor.constraint(equalToConstant:24).isActive=true
+        details.heightAnchor.constraint(equalToConstant:24).isActive=true
+        details.pointingHandCursor=true
+        details.isHidden=onDetails==nil
+        details.onClick = { [weak self] in
+            guard let self else{return}
+            self.onDetails?(self.currentPeer)
+        }
+        let row = HubTheme.makeStack([badge.view, textStack, spacer, pin, details, connectButton, wakeButton], orientation: .horizontal, alignment: .centerY, spacing: 7)
         view.addSubview(row)
         row.pinEdges(to: view, horizontal: 16, vertical: 10)
 
@@ -561,9 +587,14 @@ final class PeerRow {
         wakeFeedback: HubViewModel.WakeFeedback? = nil,
         copiedURL: Bool = false,
         pinned: Bool = false,
+        hidden: Bool = false,
+        paired: Bool = false,
         lang: AppLanguage
     ) {
         currentPeer = peer
+        hiddenFromList=hidden
+        details.toolTip=lang.resolvedCode=="ko" ? "기기 정보 및 목록 관리":"Device information and placement"
+        details.customAccessibilityLabel=peer.name + " · " + (details.toolTip ?? "")
         let ko = lang.resolvedCode == "ko"
         pin.toolTip = pinned ? (ko ? "즐겨찾기 해제":"Remove favorite") : (ko ? "즐겨찾기 추가":"Add favorite")
         pin.customAccessibilityLabel = peer.name + " · " + (pin.toolTip ?? "")
@@ -599,6 +630,7 @@ final class PeerRow {
         if peer.available {
             baseSubtitle = [route, baseSubtitle].filter { !$0.isEmpty }.joined(separator: " · ")
         }
+        if paired { baseSubtitle += ko ? " · 통합됨" : " · Grouped" }
         let relayText = baseSubtitle.isEmpty ? relayTag : "\(baseSubtitle) · \(relayTag)"
 
         badge.configure(
@@ -606,9 +638,9 @@ final class PeerRow {
             tone: peer.available ? .accent : .muted
         )
         nameLabel.stringValue = peer.name
-        nameButton.isEnabled = peer.url != nil
-        nameButton.pointingHandCursor = peer.url != nil
-        nameButton.toolTip = peer.url?.absoluteString
+        nameButton.isEnabled = peer.url != nil || onDetails != nil
+        nameButton.pointingHandCursor = nameButton.isEnabled
+        nameButton.toolTip = hidden ? details.toolTip : (peer.url?.absoluteString ?? details.toolTip)
         nameButton.customAccessibilityLabel = "\(peer.name), \(peer.available ? route : baseSubtitle)"
 
         enum SubtitleMode { case status, relay, direct }
@@ -662,10 +694,15 @@ final class PeerRow {
             wakeButton.setStableWidth(forTitles: allActionTitles, minWidth: unifiedWidth)
         }
 
-        let showWake = !peer.available && peer.canWake
-        connectButton.isHidden = !peer.available
+        let showWake = !hidden && !peer.available && peer.canWake
+        connectButton.isHidden = showWake || (!hidden && !peer.available && onDetails == nil)
         wakeButton.isHidden = !showWake
-        if peer.available {
+        if hidden || (!peer.available && !showWake) {
+            connectButton.variant = .secondary
+            connectButton.configure(title:hidden ? (ko ? "다시 표시":"Restore") : (ko ? "연결 안내":"Setup"))
+            connectButton.isLoading=false
+            connectButton.isEnabled=true
+        } else if peer.available {
             connectButton.variant = isViewing ? .secondary : .primary
             connectButton.configure(
                 title: ko && !isViewing && !peer.viewOnly ? "제어하기" : lang.t(isViewing ? "devices.show" : peer.viewOnly ? "devices.watch" : "devices.connect")

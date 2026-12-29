@@ -11,6 +11,7 @@
 static void unavailable(tr_panel_peer_t *row,const tr_ts_peer_t *peer,alpha_device_issue reason) {
     memset(row,0,sizeof(*row));
     snprintf(row->id,sizeof(row->id),"%s",peer->id);
+    snprintf(row->platform,sizeof(row->platform),"%s",peer->os);
     snprintf(row->dns,sizeof(row->dns),"%s",peer->dns);
     snprintf(row->hostname,sizeof(row->hostname),"%.*s",(int)sizeof(row->hostname)-1,
              peer->hostname[0] ? peer->hostname : peer->dns[0] ? peer->dns : peer->id);
@@ -149,6 +150,10 @@ static size_t probe_owned(atomic_bool *stop_flag, const tr_ts_peer_t *nodes, siz
         dst->is_relayed = (m->ts_peer.cur_addr[0] == '\0' && m->ts_peer.relay[0] != '\0');
         dst->is_desktop = (strcasecmp(dev_type, "laptop") != 0);
         const char *platform = tr_jv_str(tr_jv_get(root, "platform"), m->ts_peer.os);
+        snprintf(dst->platform,sizeof(dst->platform),"%s",m->ts_peer.os);
+        const char *paired=tr_jv_str(tr_jv_get(root,"vpnNodeID"),"");
+        if (!strcasecmp(platform,m->ts_peer.os) && strlen(paired)<sizeof dst->vpn_node_id)
+            memcpy(dst->vpn_node_id,paired,strlen(paired)+1);
         bool ios = strcasecmp(platform, "ios") == 0;
         bool android = strcasecmp(platform, "android") == 0;
         dst->view_only = ios || tr_jv_bool(tr_jv_get(root, "viewOnly"), android);

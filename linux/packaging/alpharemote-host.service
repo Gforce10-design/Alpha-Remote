@@ -1,6 +1,6 @@
 [Unit]
 Description=AlphaRemote Native Linux/Omarchy Host
-Documentation=https://github.com/kstost/cokactail
+Documentation=https://github.com/Gforce10-design/Alpha-Remote
 After=graphical-session.target pipewire.service wireplumber.service
 PartOf=graphical-session.target
 

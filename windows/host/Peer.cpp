@@ -133,6 +133,10 @@ std::vector<TailnetPeer> availableDesktops(
                 out.deviceType != "mobile") out.deviceType = "laptop";
             out.os = response.root().str("platform", peer.os);
             out.viewOnly = out.os == "ios" || out.os == "iOS" || response.root().boolean("viewOnly",out.os == "android");
+            if (_stricmp(out.os.c_str(),peer.os.c_str())==0) {
+                auto vpn=response.root().str("vpnNodeID");
+                if (vpn.size()<128 && vpn.find('\0')==std::string::npos) out.vpnNodeId=vpn;
+            }
             out.available = true;
             out.viewing = viewing;
             out.latencyMs = std::max(1, static_cast<int>(std::lround(elapsedMs)));

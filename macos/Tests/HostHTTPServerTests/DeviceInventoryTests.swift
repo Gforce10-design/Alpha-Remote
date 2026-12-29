@@ -167,3 +167,38 @@ final class DeviceInventoryTests: XCTestCase {
         XCTAssertFalse(DeviceOrder(storage:storage).contains("pinned"))
     }
 }
+
+extension DeviceInventoryTests {
+    func testGroupingDoesNotChangeControlAuthority() throws {
+        let suite = "test.groups." + UUID().uuidString
+        let store = try XCTUnwrap(UserDefaults(suiteName:suite))
+        defer { store.removePersistentDomain(forName:suite) }
+        var order = DeviceOrder(storage:store)
+        func row(_ id:String,_ os:String,_ ready:Bool = false,_ vpn:String? = nil) -> DesktopPeer {
+            DesktopPeer(id:id,name:"Shared name",available:ready,platform:os,
+                url:ready ? URL(string:"https://"+id+".example.ts.net:7443") : nil,
+                registrationHost:id,vpnNodeID:vpn)
+        }
+        let other = [row("mac","macos",true),row("mini","macos"),row("desk","linux"),
+            row("office","windows"),row("phone","android"),row("minis-android","android"),
+            row("droidpod","android"),row("nvsync-office","macos")]
+        let idle=other+[row("alpha-android-1","android")]
+        let first=order.grouped(idle)
+        XCTAssertEqual(first.filter{$0.place == .main}.count,5)
+        XCTAssertEqual(first.filter{$0.place == .apps}.count,4)
+        let active=other+[row("alpha-android-1","android",true,"phone")]
+        let groups=order.grouped(active)
+        XCTAssertEqual(groups.count,8)
+        let phone=try XCTUnwrap(groups.first{$0.id=="phone"})
+        XCTAssertTrue(phone.paired)
+        XCTAssertEqual(phone.route.url?.host,"alpha-android-1.example.ts.net")
+        order.move("phone",to:.hidden)
+        XCTAssertEqual(DeviceOrder(storage:store).grouped(active).filter{$0.place == .hidden}.map(\.id),["phone"])
+        order.move("phone",to:.automatic)
+        XCTAssertEqual(order.grouped(idle).count,9)
+        XCTAssertEqual(order.grouped(active+[row("alpha-android-2","android",true,"phone")]).count,10)
+        XCTAssertEqual(order.grouped([row("alpha-android","android",true,"mac"),row("mac","macos")]).count,2)
+        XCTAssertEqual(order.grouped([row("alpha-android","android",true,"p"),row("p","android",true)]).count,2)
+        XCTAssertEqual(order.grouped([row("alpha-android-work","android"),row("minis-android","windows")]).filter{$0.place == .main}.count,2)
+    }
+}

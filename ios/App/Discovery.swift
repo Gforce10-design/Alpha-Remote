@@ -2,7 +2,10 @@ import Foundation
 import Network
 import UIKit
 
-struct Computer: Identifiable, Hashable {
+struct Computer: Identifiable, Hashable, DirectoryItem {
+    var registrationHost:String { origin?.host ?? name }
+    var directoryPlatform:String { platform }
+    var priority:Int { rank }
     let origin: URL?
     let name: String
     let platform: String
@@ -11,6 +14,7 @@ struct Computer: Identifiable, Hashable {
     var viewOnly = false
     var issue: PeerIssue?
     var nodeID: String?
+    var vpnNodeID: String?
     var id: String { nodeID ?? origin?.absoluteString ?? name }
     var available: Bool { origin != nil && issue == nil }
     var rank: Int { available ? (readOnly ? 1 : 0) : (issue?.remoteOffline == true ? 3 : 2) }
@@ -96,6 +100,7 @@ final class Discovery: ObservableObject {
         let deviceType: String?
         let viewOnly: Bool?
         let reason: String?
+        let vpnNodeID:String?
     }
     private struct Snapshot: Decodable {
         let state,local: String
@@ -109,7 +114,7 @@ final class Discovery: ObservableObject {
         }
     }
 
-    private static func vpnAddress()->String {
+    nonisolated static func vpnAddress()->String {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first)==0,let first else {return ""}
         defer { freeifaddrs(first) }
@@ -204,6 +209,7 @@ final class Discovery: ObservableObject {
                     guard let index=self.computers.firstIndex(where:{$0.id==e.id}) else{return}
                     var item=target ?? e.unresolved(problem ?? .unreachable)
                     item.nodeID=e.id
+                    if item.platform != e.platform {item.vpnNodeID=nil}
                     self.computers[index]=item
                     self.sortRows()
                 }
@@ -230,7 +236,7 @@ final class Discovery: ObservableObject {
             let item=Computer(origin:address,name:label.isEmpty ? host : label,
                 platform:device.platform,seen:Date(),deviceType:device.deviceType ?? "",
                 viewOnly:device.viewOnly ?? (device.platform=="android"),
-                issue:device.ready ? nil : .reason(device.reason))
+                issue:device.ready ? nil : .reason(device.reason),vpnNodeID:device.vpnNodeID)
             DispatchQueue.main.async {completion(item,nil)}
         }.resume()
     }
@@ -246,7 +252,13 @@ final class Discovery: ObservableObject {
             }
             computers=[demo("studio","Mac Studio","macos","desktop"),demo("galaxy","Galaxy Tab S10+","android","tablet"),
                        demo("mobile","iPhone","ios","phone"),demo("office","작업실 PC","windows","desktop",.unreachable),
-                       demo("notebook","Linux 노트북","linux","laptop",.offline),demo("mini","Mac mini","macos","desktop",.screen)]
+                       demo("notebook","Linux 노트북","linux","laptop",.offline),demo("mini","Mac mini","macos","desktop",.screen),
+                       demo("droidpod","DroidPod","android","",.offline),
+                       demo("nvsync-office","NVIDIA Sync","macos","",.offline),
+                       demo("phone","Galaxy S25 Ultra","android","phone",.unreachable)]
+            var share=demo("alpha-android-1","Galaxy S25 Ultra","android","phone")
+            share.vpnNodeID="phone"
+            computers.append(share)
             return
         }
         #endif

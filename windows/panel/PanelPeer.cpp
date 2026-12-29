@@ -105,6 +105,8 @@ bool peerIsControlling(const Peer &peer) {
 }
 
 std::wstring peerActionLabel(const Peer &peer) {
+    if (peer.section==AR_HIDDEN) return model.language=="ko" ? L"다시 표시" : L"Restore";
+    if (!peer.available && !peer.canWake) return model.language=="ko" ? L"연결 안내" : L"Setup";
     if (!peer.available) {
         return T(tv::i18n::Key::DeviceWakeBtn);
     }

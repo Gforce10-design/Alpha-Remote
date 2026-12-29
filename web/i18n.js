@@ -125,7 +125,7 @@ const EN_DICT = {
   "time.dayAgo": "{n}d ago",
   "wol.sentVia": "Wake packet sent via {host}",
   "wol.failed": "Could not wake device",
-  "panel.relayFixPrompt": "Read https://github.com/kstost/cokactail/blob/main/SKILL.md and diagnose why Alpha Remote on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
+  "panel.relayFixPrompt": "Read https://github.com/Gforce10-design/Alpha-Remote#readme and diagnose why Alpha Remote on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
   "mode.retina": "Retina",
   "mode.retinaAria": "Retina scaling",
   "mode.retinaNote": "macOS uses 1× or 2× scaling.",

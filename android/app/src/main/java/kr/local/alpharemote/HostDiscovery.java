@@ -63,7 +63,11 @@ final class HostDiscovery implements AutoCloseable {
     private String registeredAs = "";
 
     record Computer(URI address, String name, String platform, long seen, String deviceType, boolean viewOnly,
-                    String issue, String id) {
+                    String issue, String id, String vpnNodeID) {
+        Computer(URI address, String name, String platform, long seen, String deviceType, boolean viewOnly,
+                 String issue, String id) {
+            this(address,name,platform,seen,deviceType,viewOnly,issue,id,"");
+        }
         Computer {
             if ("ios".equals(platform)) viewOnly = true;
             if (address == null && issue.isEmpty()) issue = "no-address";
@@ -193,7 +197,15 @@ final class HostDiscovery implements AutoCloseable {
                 authority.equals(uri.getHost() + ":443"))) return null;
         return uri;
     }
-    private InetAddress localAddress(Network vpn) {
+    static String activeVPN(Context context) {
+        ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+        if (cm == null) return "";
+        Network active = cm.getActiveNetwork();
+        InetAddress address = localAddress(cm, active);
+        return address != null && active.equals(cm.getActiveNetwork()) ? address.getHostAddress() : "";
+    }
+    private InetAddress localAddress(Network vpn) { return localAddress(networks, vpn); }
+    private static InetAddress localAddress(ConnectivityManager networks, Network vpn) {
         if (vpn == null) return null;
         NetworkCapabilities caps = networks.getNetworkCapabilities(vpn);
         LinkProperties props = networks.getLinkProperties(vpn);
@@ -304,7 +316,10 @@ final class HostDiscovery implements AutoCloseable {
                     if (body.size() + n > 32768) return entry.unavailable("invalid");
                     body.write(block, 0, n);
                 }
-                return device(uri,entry.id,entry.name,new JSONObject(body.toString("UTF-8")));
+                JSONObject data=new JSONObject(body.toString("UTF-8"));
+                if (entry.platform.isEmpty() || !entry.platform.equals(data.optString("platform"))) data.remove("vpnNodeID");
+                Computer verified=device(uri,entry.id,entry.name,data);
+                return "invalid".equals(verified.issue()) ? entry.unavailable("invalid") : verified;
             }
         } catch (org.json.JSONException invalid) { return entry.unavailable("invalid"); }
         catch (Exception unavailable) { return entry.unavailable(DeviceAvailability.failure(unavailable)); }
@@ -321,7 +336,8 @@ final class HostDiscovery implements AutoCloseable {
         boolean readOnly = "ios".equals(platform) || ("android".equals(platform) ?
             !Boolean.FALSE.equals(data.opt("viewOnly")) : Boolean.TRUE.equals(data.opt("viewOnly")));
         String issue = Boolean.TRUE.equals(data.opt("ready")) ? "" : DeviceAvailability.hostReason(data.optString("reason"));
-        return new Computer(uri,name,platform,SystemClock.elapsedRealtime(),type,readOnly,issue,id);
+        String companion=data.opt("vpnNodeID") instanceof String value && value.length()<=128 ? value : "";
+        return new Computer(uri,name,platform,SystemClock.elapsedRealtime(),type,readOnly,issue,id,companion);
     }
     private void publish() {
         boolean roster="linked".equals(directoryState);

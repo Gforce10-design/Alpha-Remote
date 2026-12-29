@@ -3,6 +3,7 @@
 #include "I18n.h"
 #include "SettingsStore.h"
 #include "Tailnet.h"
+#include "../../shared/DeviceGroups.h"
 #include <windows.h>
 #include "Json.h"
 #include <cstdint>
@@ -28,6 +29,10 @@ struct Peer {
     alpha_device_issue issue = AR_OK;
     bool favorite = false;
     unsigned recent = 0;
+    std::string vpnNodeId, preferenceId;
+    alpha_place section=AR_MAIN;
+    bool header=false;
+    const std::string& key() const { return preferenceId.empty() ? id : preferenceId; }
     bool operator==(const Peer &) const = default;
 };
 struct DirectAddress {
@@ -281,6 +286,7 @@ inline std::optional<DiscoverResult> discover(bool progressive = false, size_t s
         out.peers.push_back({wide(p.str("name", p.str("dns"))), dns, std::move(url), latencyMs, p.str("networkPath"),
                              std::move(dtype), viewing, std::move(idStr), available, canWake, std::move(mac), std::move(lastSeen),
                              p.str("os"), p.boolean("viewOnly",false), reason});
+        out.peers.back().vpnNodeId=p.str("vpnNodeID");
     });
     return out;
 }

@@ -206,3 +206,63 @@ func AlphaDirectoryLogin() *C.char {
 	}
 	return C.CString("")
 }
+
+// companionID is a display hint only. Resolve the VPN interface reported by
+// this phone against its current, same-owner Tailscale snapshot. Never use
+// names, account names, remote IPs or hardware IDs as a pairing key.
+func companionID(s *ipnstate.Status, vpn, platform string) string {
+	ip, err := netip.ParseAddr(vpn)
+	if err != nil || !vpnSpace.Contains(ip) || s == nil || s.BackendState != "Running" ||
+		(platform != "android" && platform != "ios") || s.Self == nil || !s.Self.Online ||
+		s.Self.UserID == 0 || s.Self.IsTagged() || s.Self.ShareeNode || s.Self.Expired || s.Self.AltSharerUserID != 0 {
+		return ""
+	}
+	var id string
+	for _, n := range s.Peer {
+		if n == nil {
+			continue
+		}
+		for _, addr := range n.TailscaleIPs {
+			if addr != ip {
+				continue
+			}
+			if id != "" || !n.Online || n.Expired || n.IsTagged() || n.ShareeNode || n.AltSharerUserID != 0 ||
+				n.UserID != s.Self.UserID || n.ID == "" || n.ID == s.Self.ID || !strings.EqualFold(n.OS, platform) {
+				return ""
+			}
+			id = string(n.ID)
+		}
+	}
+	return id
+}
+
+// Called immediately before screen sharing, independently of opening the
+// directory. A missing/mismatched system VPN never prevents normal sharing.
+//
+//export AlphaPairVPN
+func AlphaPairVPN(localIP *C.char) {
+	d := currentInstance()
+	if d == nil {
+		return
+	}
+	var id string
+	if ip := C.GoString(localIP); ip != "" {
+		ctx, cancel := context.WithTimeout(d.ctx, 1500*time.Millisecond)
+		defer cancel()
+		if client, err := d.net.LocalClient(); err == nil {
+			if state, err := client.Status(ctx); err == nil {
+				d.Lock()
+				if d.state != nil && d.state.Self != nil && state != nil && state.Self != nil &&
+					d.state.Self.ID == state.Self.ID && d.state.Self.UserID == state.Self.UserID {
+					id = companionID(state, ip, d.platform)
+				}
+				d.Unlock()
+			}
+		}
+	}
+	d.Lock()
+	defer d.Unlock()
+	if d.share == nil {
+		d.identity.vpnNodeID = id
+	}
+}

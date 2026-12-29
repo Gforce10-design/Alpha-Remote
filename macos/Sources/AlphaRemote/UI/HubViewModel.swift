@@ -17,6 +17,8 @@ struct HubState: Equatable {
     let connections: Int
     let peers: [DesktopPeer]
     var favorites: Set<String> = []
+    var sections: [String:DevicePlace] = [:]
+    var pairedIDs: Set<String> = []
     let incomingPeerIDs: Set<String>
     let connectingPeerIDs: [String]
     let wakingPeerIDs: [String]
@@ -239,15 +241,25 @@ final class HubViewModel {
 
     private var order=DeviceOrder()
     func toggleFavorite(_ peer:DesktopPeer) {
-        guard peers.contains(where:{$0.id==peer.id}) else{return}
-        order.toggle(peer.id)
+        guard let row=order.grouped(peers).first(where:{$0.route.id==peer.id}) else{return}
+        order.toggle(row.id)
         notifyChange()
     }
     func noteOpened(_ id:String) {
-        order.opened(id)
+        order.opened(order.grouped(peers).first(where:{$0.route.id==id})?.id ?? id)
+        notifyChange()
+    }
+    func placement(_ peer:DesktopPeer) -> (String, DevicePlace)? {
+        guard let row=order.grouped(peers).first(where:{$0.route.id == peer.id}) else{return nil}
+        return (row.id,order.placement(row.id))
+    }
+    func move(_ peer:DesktopPeer, id:String,to place:DevicePlace) {
+        guard placement(peer)?.0 == id else{return}
+        order.move(id,to:place)
         notifyChange()
     }
     func makeState() -> HubState {
+        let groups=order.grouped(peers)
         let incoming = Set(peers.compactMap { host.media.isControlled(by: $0.id) ? $0.id : nil })
         return HubState(
             languageCode: AppLanguage.shared.resolvedCode,
@@ -259,8 +271,10 @@ final class HubViewModel {
             accessibility: accessibility,
             launchAtLogin: launchAtLogin,
             connections: connections,
-            peers: order.sorted(peers,key:{$0.id},rank:{$0.priority}),
-            favorites: order.favorites,
+            peers: groups.map { $0.route },
+            favorites: Set(groups.filter {order.contains($0.id)}.map {$0.route.id}),
+            sections: Dictionary(groups.map{ ($0.route.id,$0.place) },uniquingKeysWith:{ first,_ in first }),
+            pairedIDs: Set(groups.filter { $0.paired }.map { $0.route.id }),
             incomingPeerIDs: incoming,
             connectingPeerIDs: connectingPeerIDs,
             wakingPeerIDs: wakingPeerIDs,
@@ -436,7 +450,7 @@ final class HubViewModel {
                 id: p.id, name: p.name, available: p.available,
                 latencyMs: p.latencyMs, networkPath: p.networkPath,
                 viewing: recent.viewing, deviceType: p.deviceType, platform: p.platform, viewOnly: p.viewOnly, url: p.url,
-                lan: p.lan, lastSeen: p.lastSeen, issue: p.issue
+                lan: p.lan, lastSeen: p.lastSeen, issue: p.issue, registrationHost:p.registrationHost, vpnNodeID:p.vpnNodeID
             )
         }
     }
@@ -633,7 +647,7 @@ final class HubViewModel {
             id: p.id, name: p.name, available: p.available,
             latencyMs: p.latencyMs, networkPath: p.networkPath,
             viewing: viewing, deviceType: p.deviceType, platform: p.platform, viewOnly: p.viewOnly, url: p.url,
-            lan: p.lan, lastSeen: p.lastSeen, issue: p.issue
+            lan: p.lan, lastSeen: p.lastSeen, issue: p.issue, registrationHost:p.registrationHost, vpnNodeID:p.vpnNodeID
         )
         onPeersUpdated(peers)
     }
@@ -661,7 +675,8 @@ final class HubViewModel {
 
     func connect(to peer: DesktopPeer) {
         guard peer.available, peer.url != nil, !connectingPeerIDs.contains(peer.id),
-              peers.contains(where:{ $0.id==peer.id && $0.url==peer.url && $0.available }) else { return }
+              order.grouped(peers).contains(where:{ $0.place != .hidden && $0.route.id==peer.id &&
+                  $0.route.url==peer.url && $0.route.available && $0.route.viewOnly==peer.viewOnly }) else { return }
         onOpenPeer(peer)
     }
 

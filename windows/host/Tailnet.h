@@ -142,6 +142,7 @@ struct TailnetPeer {
     bool onlineKnown = true;
     bool expired = false;
     alpha_device_issue issue = AR_OK;
+    std::string vpnNodeId;
     std::string activeNetworkPath() const;
 };
 struct Tailnet {

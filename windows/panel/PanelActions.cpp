@@ -283,14 +283,14 @@ void copyAiPrompt(const std::wstring &context, const std::wstring &rawError, con
     const std::wstring cleanStatus = redactTokens(status);
     std::wstring prompt;
     if (isZh) {
-        prompt = L"参考 https://github.com/kstost/cokactail/blob/main/SKILL.md 排查以下问题：\r\n"
+        prompt = L"参考 https://github.com/Gforce10-design/Alpha-Remote#readme 排查以下问题：\r\n"
                  L"平台: Windows\r\n"
                  L"版本: " + ver + L"\r\n"
                  L"场景: " + cleanCtx + L"\r\n"
                  L"错误: " + cleanErr + L"\r\n"
                  L"状态: " + cleanStatus;
     } else {
-        prompt = L"Troubleshoot this issue using https://github.com/kstost/cokactail/blob/main/SKILL.md:\r\n"
+        prompt = L"Troubleshoot this issue using https://github.com/Gforce10-design/Alpha-Remote#readme:\r\n"
                  L"Platform: Windows\r\n"
                  L"Version: " + ver + L"\r\n"
                  L"Context: " + cleanCtx + L"\r\n"
@@ -395,11 +395,13 @@ void rememberDevice(const std::string& id, bool pin) {
         for (const auto& entry:ids) entries.push(entry);
     });
 }
+std::vector<Peer> rawDirectory;
+bool appsExpanded=false, hiddenExpanded=false;
 void orderDevices(std::vector<Peer>& list) {
     const auto favorites=savedDevices("favoriteDevices"), recent=savedDevices("recentDevices");
     for (auto& peer:list) {
-        peer.favorite=std::find(favorites.begin(),favorites.end(),peer.id)!=favorites.end();
-        peer.recent=unsigned(recent.end()-std::find(recent.begin(),recent.end(),peer.id));
+        peer.favorite=std::find(favorites.begin(),favorites.end(),peer.key())!=favorites.end();
+        peer.recent=unsigned(recent.end()-std::find(recent.begin(),recent.end(),peer.key()));
     }
     tv::insertionSort(list.begin(),list.end(),[](const Peer& a,const Peer& b) {
         if (a.available!=b.available) return a.available;
@@ -410,17 +412,80 @@ void orderDevices(std::vector<Peer>& list) {
         return a.name < b.name;
     });
 }
+std::vector<Peer> presentDevices(const std::vector<Peer>& raw) {
+    const auto settings=tv::settings::read();
+    std::vector<std::string> names;
+    names.reserve(raw.size());
+    std::vector<alpha_registration> nodes;
+    for (const auto& p:raw) {
+        names.push_back(utf8(p.dns));
+        auto choice=settings.root().get("devicePlace."+p.id).i64();
+        nodes.push_back({p.id.c_str(),names.back().c_str(),p.os.c_str(),p.vpnNodeId.c_str(),p.available,
+            choice>=AR_AUTOMATIC && choice<=AR_HIDDEN ? static_cast<alpha_place>(choice) : AR_AUTOMATIC});
+    }
+    std::vector<alpha_group> groups(raw.size());
+    alpha_group_registrations(nodes.data(),nodes.size(),groups.data());
+    std::vector<Peer> displayed;
+    for (alpha_place place:{AR_MAIN,AR_APPS,AR_HIDDEN}) {
+        std::vector<Peer> section;
+        for (size_t i=0;i<groups.size();++i) {
+            if (groups[i].combined || groups[i].section!=place) continue;
+            auto p=raw[groups[i].route];
+            p.preferenceId=raw[i].id;
+            p.section=place;
+            if (place==AR_HIDDEN) {
+                p.url.clear();
+                p.available=p.canWake=p.viewing=false;
+            }
+            section.push_back(std::move(p));
+        }
+        if (section.empty()) continue;
+        if (place!=AR_MAIN) {
+            bool opened=place==AR_HIDDEN ? hiddenExpanded : appsExpanded;
+            Peer fold;
+            fold.available=false;
+            fold.header=true;
+            fold.section=place;
+            fold.id=place==AR_HIDDEN ? "/hidden" : "/apps";
+            bool ko=model.language=="ko";
+            fold.name=opened ? L"▾  " : L"▸  ";
+            fold.name+=place==AR_HIDDEN ? (ko?L"숨긴 기기":L"Hidden devices") : (ko?L"앱 및 서비스":L"Apps and services");
+            fold.name+=L"  "+std::to_wstring(section.size());
+            displayed.push_back(std::move(fold));
+            if (!opened) continue;
+        }
+        orderDevices(section);
+        displayed.insert(displayed.end(),section.begin(),section.end());
+    }
+    return displayed;
+}
+void rerenderDirectory() {
+    if (stalePeers) return;
+    std::optional<std::vector<Peer>> updated=rawDirectory;
+    showPeers(updated,true);
+}
 }
 void toggleFavorite(const std::string &id) {
     rememberDevice(id,true);
-    std::optional<std::vector<Peer>> updated=peers;
-    showPeers(updated,true);
+    rerenderDirectory();
+}
+void moveDevice(const std::string& id,alpha_place place) {
+    if (id.empty() || stalePeers || std::none_of(rawDirectory.begin(),rawDirectory.end(),
+        [&](const Peer& item){return item.id==id;})) return;
+    const std::string key="devicePlace."+id;
+    tv::settings::update([&](tv::MutJsonVal root) {
+        root.erase(key.c_str());
+        if (place!=AR_AUTOMATIC) root.set(key.c_str(),int(place));
+    });
+    rerenderDirectory();
 }
 void showPeers(std::optional<std::vector<Peer>> &result, bool complete) {
-    if (result) orderDevices(*result);
+    if (!complete && (!result || result->size() <= rawDirectory.size())) return;
+    if (result) {
+        rawDirectory = std::move(*result);
+        result=presentDevices(rawDirectory);
+    }
     if (!complete) {
-        if (!result || result->size() <= peers.size())
-            return;
         stalePeers = false;
         peers = std::move(*result);
         render(true);
@@ -485,13 +550,13 @@ void connectPeer(size_t i) {
     // A display name is not a unique identity, especially with a larger directory.
     const auto duplicate = std::count_if(peers.begin(),peers.end(),[&](const auto& p){return p.name==peers[i].name;})>1;
     if (!duplicate && focusExistingPeerWindow(peers[i].name)) {
-        rememberDevice(peers[i].id,false);
+        rememberDevice(peers[i].key(),false);
         armCooldown(600);
         return;
     }
     auto url = L"https://" + peers[i].dns + L":7443";
     if (alpha::launchViewer(url) || openUrl(url, /*appMode=*/true)) {
-        rememberDevice(peers[i].id,false);
+        rememberDevice(peers[i].key(),false);
         armCooldown(3000);
     } else {
         MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
@@ -538,10 +603,22 @@ void activate(int id) {
     if (!id || !controls[id].visible || !controls[id].enabled) return;
     if (id >= FirstPeer) {
         size_t idx = size_t(id - FirstPeer);
-        if (idx < peers.size() && !peers[idx].available) {
-            wakePeerAt(idx);
-        } else {
-            connectPeer(idx);
+        if (idx>=peers.size() || stalePeers) return;
+        const Peer peer=peers[idx];
+        if (peer.header) {
+            auto& expanded=peer.section==AR_APPS ? appsExpanded : hiddenExpanded;
+            expanded=!expanded;
+            rerenderDirectory();
+        } else if (peer.section==AR_HIDDEN) {
+            moveDevice(peer.key(),AR_AUTOMATIC);
+        } else if (peer.available) connectPeer(idx);
+        else if (peer.canWake) wakePeerAt(idx);
+        else {
+            bool ko=model.language=="ko";
+            auto tip=wide(alpha_setup_help(peer.issue,peer.os.c_str(),peer.section==AR_APPS,ko));
+            auto reason=wide(alpha_issue_label(peer.issue,ko));
+            if (reason!=tip) tip=reason+L"\n\n"+tip;
+            MessageBoxW(window,tip.c_str(),peer.name.c_str(),MB_ICONINFORMATION|MB_OK);
         }
         return;
     }

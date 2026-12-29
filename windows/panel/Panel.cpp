@@ -101,7 +101,7 @@ void openTroubleshootingDocs() {
     else if (model.language == "es") path = L"/es/docs#troubleshooting";
     else if (model.language == "pt") path = L"/pt/docs#troubleshooting";
     (void)path; // the fork has one English guide
-    std::wstring url = L"https://github.com/kstost/cokactail/blob/main/SKILL.md";
+    std::wstring url = L"https://github.com/Gforce10-design/Alpha-Remote#readme";
     openUrl(url);
 }
 
@@ -284,6 +284,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         int control=keyboard ? focused : hitControl(pt);
         if (control<FirstPeer || size_t(control-FirstPeer)>=peers.size() || stalePeers) return 0;
         const auto peer=peers[control-FirstPeer];
+        if (peer.header) return 0;
         if (keyboard) {
             const auto& rc=controls[control].rect;
             menuPoint={rc.left+18,rc.top+18};
@@ -294,9 +295,15 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         if (!m) return 0;
         AppendMenuW(m,MF_STRING,1,peer.favorite ? (ko?L"즐겨찾기 해제":L"Remove favorite") :
                                                    (ko?L"즐겨찾기 추가":L"Add favorite"));
+        AppendMenuW(m,MF_SEPARATOR,0,nullptr);
+        AppendMenuW(m,MF_STRING,2,ko?L"자동 분류":L"Automatic");
+        AppendMenuW(m,MF_STRING,3,ko?L"내 기기에 표시":L"Show in My devices");
+        AppendMenuW(m,MF_STRING,4,ko?L"앱 및 서비스로 이동":L"Move to Apps and services");
+        AppendMenuW(m,MF_STRING,5,ko?L"기기 숨기기":L"Hide device");
         UINT selected=TrackPopupMenu(m,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,menuPoint.x,menuPoint.y,0,w,nullptr);
         DestroyMenu(m);
-        if (selected==1 && !stalePeers) toggleFavorite(peer.id);
+        if (selected==1 && !stalePeers) toggleFavorite(peer.key());
+        if (selected>=2 && selected<=5 && !stalePeers) moveDevice(peer.key(),static_cast<alpha_place>(selected-2));
         return 0;
     }
     case WM_LBUTTONDOWN:

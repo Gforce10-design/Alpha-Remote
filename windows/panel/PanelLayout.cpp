@@ -510,23 +510,25 @@ void render(bool forceLayout) {
         needHeaderRedraw = true;
     }
 
-    size_t controlCount = 0, watchCount = 0;
+    size_t controlCount = 0, watchCount = 0, mainCount = 0;
     for (const auto& peer : peers) {
+        if (peer.section!=AR_MAIN) continue;
+        ++mainCount;
         if (peer.available && !stalePeers) {
             if (peer.viewOnly) ++watchCount; else ++controlCount;
         }
     }
     const bool koPeers = model.language == "ko";
-    std::wstring totals = koPeers ? L"다른 기기 " : L"Other devices ";
-    totals += std::to_wstring(peers.size()) + (koPeers ? L"대   ·   제어 " : L"   ·   Control ") +
+    std::wstring totals = koPeers ? L"내 기기 " : L"My devices ";
+    totals += std::to_wstring(mainCount) + (koPeers ? L"대   ·   제어 " : L"   ·   Control ") +
         std::to_wstring(controlCount) + (koPeers ? L"   ·   보기 " : L"   ·   View ") +
         std::to_wstring(watchCount) + (koPeers ? L"   ·   불가 " : L"   ·   Unavailable ") +
-        std::to_wstring(peers.size()-controlCount-watchCount);
+        std::to_wstring(mainCount-controlCount-watchCount);
     set(PeersTitle, totals);
     if (controls.size() != FirstPeer + peers.size())
         controls.resize(FirstPeer + peers.size());
     for (size_t i=0;i<peers.size();++i)
-        controls[FirstPeer+i].enabled = !stalePeers && (peers[i].available || peers[i].canWake);
+        controls[FirstPeer+i].enabled = !stalePeers; // Unavailable rows open local setup help only.
     const bool emptyVisible = peers.empty();
     const std::wstring emptyText = (!hasFetched && discovering)
         ? T(tv::i18n::Key::DevicesLooking)

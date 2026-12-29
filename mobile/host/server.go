@@ -47,7 +47,7 @@ type host struct {
 }
 
 type deviceIdentity struct {
-	name, kind string
+	name, kind, vpnNodeID string
 }
 
 func mobileIdentity(label string, tablet bool) deviceIdentity {
@@ -68,7 +68,7 @@ func mobileIdentity(label string, tablet bool) deviceIdentity {
 	if len(chars) > 48 {
 		chars = chars[:48]
 	}
-	return deviceIdentity{strings.TrimSpace(string(chars)), kind}
+	return deviceIdentity{name: strings.TrimSpace(string(chars)), kind: kind}
 }
 
 func (h *host) deviceType() string {
@@ -204,8 +204,12 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" && route == "/api/device" {
-		reply(w, map[string]any{"service": "alpharemote", "name": h.platformName(), "platform": h.platform,
-			"ready": true, "deviceType": h.deviceType(), "viewing": false, "viewOnly": !h.control})
+		info := map[string]any{"service": "alpharemote", "name": h.platformName(), "platform": h.platform,
+			"ready": true, "deviceType": h.deviceType(), "viewing": false, "viewOnly": !h.control}
+		if h.identity.vpnNodeID != "" {
+			info["vpnNodeID"] = h.identity.vpnNodeID
+		}
+		reply(w, info)
 		return
 	}
 	if route == "/api/control-state" {

@@ -95,3 +95,40 @@ func TestDirectoryNameMissingOrSpoofedAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestCompanionRequiresOneOwnedPhysicalNode(t *testing.T) {
+	s := directoryFixture()
+	const ip = "100.64.1.1"
+	if got := companionID(s, ip, "android"); got != "vpn" {
+		t.Fatalf("wanted current VPN, got %q", got)
+	}
+	for _, tt := range []struct{ ip, platform string }{{"", "android"}, {"100.64.1.2", "android"}, {ip, "ios"}, {"192.0.2.10", "android"}, {ip, "windows"}} {
+		if companionID(s, tt.ip, tt.platform) != "" {
+			t.Error("unrelated nodes must remain separate")
+		}
+	}
+	for _, change := range []func(*ipnstate.PeerStatus){
+		func(n *ipnstate.PeerStatus) { n.Online = false },
+		func(n *ipnstate.PeerStatus) { n.Expired = true },
+		func(n *ipnstate.PeerStatus) { n.UserID++ },
+		func(n *ipnstate.PeerStatus) { n.ShareeNode = true },
+		func(n *ipnstate.PeerStatus) { n.AltSharerUserID = 9 },
+		func(n *ipnstate.PeerStatus) { tags := views.SliceOf([]string{"tag:infra"}); n.Tags = &tags },
+		func(n *ipnstate.PeerStatus) { n.ID = "self" },
+		func(n *ipnstate.PeerStatus) { n.ID = "" },
+	} {
+		v := directoryFixture()
+		for _, n := range v.Peer {
+			if n.ID == "vpn" {
+				change(n)
+			}
+		}
+		if companionID(v, ip, "android") != "" {
+			t.Error("unsafe physical match")
+		}
+	}
+	s.Peer[key.NewNode().Public()] = &ipnstate.PeerStatus{ID: "clone", Online: true, OS: "android", UserID: 42, TailscaleIPs: []netip.Addr{netip.MustParseAddr(ip)}}
+	if companionID(s, ip, "android") != "" {
+		t.Fatal("ambiguous IP")
+	}
+}

@@ -14,6 +14,9 @@ import android.widget.EditText;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.ScrollView;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import java.net.URI;
 import java.util.Locale;
 
@@ -83,6 +86,20 @@ final class DeviceLabels {
         };
     }
 
+    static DeviceGroups.Place place(Context context,String id) {
+        try { return DeviceGroups.Place.valueOf(prefs(context).getString("group:"+id,"AUTO")); }
+        catch (IllegalArgumentException e) { return DeviceGroups.Place.AUTO; }
+    }
+    static void restore(Context context,String id) {
+        prefs(context).edit().remove("group:"+id).apply();
+    }
+    private static String aliasKey(HostDiscovery.Computer device) {
+        return device.address()==null ? "aliasId:"+device.id() : "alias:"+device.address();
+    }
+    static String destination(Context context, DeviceGroups.Item item) {
+        String local = clean(prefs(context).getString(aliasKey(item.primary()), ""));
+        return local.isEmpty() ? destination(context,item.route()) : local;
+    }
     static String destination(Context context, HostDiscovery.Computer device) {
         if (device.address() == null) return clean(device.name());
         String alias = clean(prefs(context).getString("alias:" + device.address(), ""));
@@ -101,16 +118,19 @@ final class DeviceLabels {
     static void opened(Context context,String id) {
         prefs(context).edit().putLong("recent:"+id,System.currentTimeMillis()).apply();
     }
-    static void prioritize(Context context,java.util.List<HostDiscovery.Computer> devices) {
+    static void prioritizeGroups(Context context,java.util.List<DeviceGroups.Item> devices) {
         SharedPreferences stored=prefs(context);
-        devices.sort((a,b) -> DeviceAvailability.compare(a.rank(),stored.getBoolean("star:"+a.id(),false),
-            stored.getLong("recent:"+a.id(),0),b.rank(),stored.getBoolean("star:"+b.id(),false),
-            stored.getLong("recent:"+b.id(),0)));
+        devices.sort((a,b) -> DeviceAvailability.compare(a.route().rank(),stored.getBoolean("star:"+a.primary().id(),false),
+            stored.getLong("recent:"+a.primary().id(),0),b.route().rank(),stored.getBoolean("star:"+b.primary().id(),false),
+            stored.getLong("recent:"+b.primary().id(),0)));
     }
 
     static void rename(Context context, HostDiscovery.Computer device, Runnable changed) {
+        edit(context, device, device, changed);
+    }
+    static void edit(Context context, HostDiscovery.Computer device, HostDiscovery.Computer route, Runnable changed) {
         boolean local = device == null;
-        String key = local ? KEY : "alias:" + device.address();
+        String key = local ? KEY : aliasKey(device);
         SharedPreferences preferences = prefs(context);
         String value = preferences.getString(key, "");
         int pad = Math.round(22 * context.getResources().getDisplayMetrics().density);
@@ -119,7 +139,9 @@ final class DeviceLabels {
         group.setPadding(pad,pad/2,pad,0);
         TextView note = new TextView(context);
         note.setText(local ? "화면을 공유할 때 같은 계정의 기기에 표시할 이름입니다. Tailscale 주소는 그대로 유지됩니다."
-            : device.address().getRawAuthority() + "\n이 기기에서만 사용하는 별칭입니다.");
+            : (device.address()==null ? device.name() : device.address().getRawAuthority())
+              + (route==device ? "" : "\n공유 주소  " + route.address().getRawAuthority())
+              + "\n이 화면에서만 적용되며 Tailscale 등록은 유지됩니다.");
         note.setTextColor(0xffbdcde2);
         note.setTextSize(14);
         group.addView(note);
@@ -133,19 +155,38 @@ final class DeviceLabels {
         entry.setSelectAllOnFocus(true);
         group.addView(entry);
         CheckBox pin = new CheckBox(context);
+        RadioGroup placement = new RadioGroup(context);
         if (!local) {
             pin.setText(R.string.favorite);
             pin.setChecked(favorite(context,device));
             group.addView(pin);
+            String[] titles={"자동 분류", "내 기기에 표시", "앱 및 서비스로 이동", "기기 숨기기"};
+            for (DeviceGroups.Place choice: DeviceGroups.Place.values()) {
+                RadioButton radio=new RadioButton(context);
+                radio.setId(View.generateViewId());
+                radio.setText(titles[choice.ordinal()]);
+                radio.setTag(choice);
+                radio.setMinHeight(Math.round(48*context.getResources().getDisplayMetrics().density));
+                placement.addView(radio);
+                if (choice==place(context,device.id())) placement.check(radio.getId());
+            }
+            group.addView(placement);
         }
+        ScrollView scroll=new ScrollView(context);
+        scroll.addView(group);
         new AlertDialog.Builder(context).setTitle(local ? "이 기기의 표시 이름" : "기기 정보와 별칭")
-            .setView(group).setNegativeButton(R.string.cancel,null)
+            .setView(scroll).setNegativeButton(R.string.cancel,null)
             .setNeutralButton("기본 이름", (dialog, which) -> {
                 preferences.edit().remove(key).apply();
                 changed.run();
             })
             .setPositiveButton("저장",(dialog,which) -> {
-                if (!local) preferences.edit().putBoolean("star:"+device.id(),pin.isChecked()).apply();
+                if (!local) {
+                    View selected=placement.findViewById(placement.getCheckedRadioButtonId());
+                    if (selected==null) return;
+                    preferences.edit().putBoolean("star:"+device.id(),pin.isChecked())
+                        .putString("group:"+device.id(),selected.getTag().toString()).apply();
+                }
                 String name = clean(entry.getText().toString());
                 if (name.isEmpty()) preferences.edit().remove(key).apply();
                 else preferences.edit().putString(key,name).apply();

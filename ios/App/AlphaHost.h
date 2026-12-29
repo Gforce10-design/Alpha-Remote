@@ -3,6 +3,7 @@ char *AlphaDirectory(const char *directory, const char *kind, const char *localI
 char *AlphaDirectoryLogin(void);
 char *AlphaPhase(void);
 char *AlphaLink(void);
+void AlphaPairVPN(const char *localIP);
 void AlphaIdentity(void *label, int length, int tablet);
 int AlphaShare(void *data, int length, int width, int height, int control);
 void AlphaFrame(void *data, int length, int width, int height, int key);

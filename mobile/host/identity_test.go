@@ -59,3 +59,26 @@ func TestMobileLabelsAreBounded(t *testing.T) {
 		t.Fatal("old client fallback")
 	}
 }
+
+func TestCompanionHintStaysOptionalAndOwnerScoped(t *testing.T) {
+	h := testHost(t, true)
+	h.identity = mobileIdentity("Tablet", true)
+	initial := serve(h, "GET", "/api/device", "", nil)
+	if strings.Contains(initial.Body.String(), "vpnNodeID") {
+		t.Fatal("empty hint sent")
+	}
+	h.identity.vpnNodeID = "fixture-mobile"
+	authorized := serve(h, "GET", "/api/device", "", nil)
+	var item struct {
+		VPN   string `json:"vpnNodeID"`
+		Ready bool
+	}
+	if authorized.Code != 200 || json.Unmarshal(authorized.Body.Bytes(), &item) != nil || item.VPN != "fixture-mobile" || !item.Ready {
+		t.Fatal("missing owner hint")
+	}
+	h.owner = func(string) bool { return false }
+	denied := serve(h, "GET", "/api/device", "", nil)
+	if denied.Code != 403 || strings.Contains(denied.Body.String(), "fixture-mobile") {
+		t.Fatal("unexpected metadata access")
+	}
+}

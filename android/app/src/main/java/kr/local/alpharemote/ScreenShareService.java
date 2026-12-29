@@ -106,6 +106,7 @@ public final class ScreenShareService extends Service {
                 try {
                     Point p=size();
                     ShareEngine.identity(DeviceLabels.local(this).getBytes(StandardCharsets.UTF_8),DeviceLabels.tablet(this));
+                    ShareEngine.pairVPN(HostDiscovery.activeVPN(this));
                     if (closing.get()||!ShareEngine.begin(secret,p.x,p.y,controlling)) {stopSelf();return;}
                     resize(p.x,p.y);
                     main.post(check);

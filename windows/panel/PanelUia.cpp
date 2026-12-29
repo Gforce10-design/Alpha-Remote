@@ -67,6 +67,8 @@ std::wstring nameFor(int id) {
     }
     if (id >= FirstPeer && size_t(id - FirstPeer) < peers.size()) {
         const auto& peer=peers[id-FirstPeer];
+        if (peer.header) return peer.name;
+        if (peer.section==AR_HIDDEN) return peer.name+L" · "+peerActionLabel(peer);
         if (!peer.available && !stalePeers)
             return peer.name + L" · " + wide(alpha_issue_label(peer.issue,model.language=="ko"));
         if (peer.viewOnly && !stalePeers)

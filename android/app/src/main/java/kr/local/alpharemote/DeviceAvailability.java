@@ -64,4 +64,23 @@ final class DeviceAvailability {
             default -> "Tailscale 상태를 확인할 수 없습니다.";
         };
     }
+    static String steps(String issue, String os, boolean service) {
+        if (service) return "앱이 따로 등록한 항목일 수 있습니다. 같은 이름의 실제 기기에서 공유를 시작하세요. 실물 기기라면 기기 정보에서 ‘내 기기에 표시’를 선택하세요.";
+        String prepare = switch (os) {
+            case "android" -> "상대 기기에서 Alpha Remote → 이 기기 화면 공유 → 공유 준비를 누르세요. 임시 비밀번호를 정하고 원격 터치가 필요하면 접근성과 이번 공유의 터치를 허용한 뒤 화면 공유를 승인하세요.";
+            case "ios" -> "상대 iPhone 또는 iPad의 Alpha Remote에서 화면 공유를 시작하세요. iOS는 보기만 지원합니다.";
+            case "macos" -> "상대 Mac에서 Alpha Remote를 열고 화면 기록과 손쉬운 사용을 허용한 뒤 원격 비밀번호를 설정하세요.";
+            case "linux" -> "상대 PC의 바탕화면에서 Alpha Remote → 공유 시작 → 비밀번호 설정을 선택하세요. 화면 공유 창이 뜨면 공유할 화면을 선택하세요.";
+            case "windows" -> "상대 Windows PC에서 Alpha Remote를 실행하고 화면 공유와 원격 비밀번호를 설정하세요.";
+            default -> "상대 기기에서 Alpha Remote를 실행하고 화면 공유와 원격 비밀번호를 설정하세요.";
+        };
+        String detail=switch (issue) {
+            case "offline","expired","unsupported","checking","no-address","denied","unknown" -> "";
+            case "certificate","lookup","invalid" -> "두 기기의 Tailscale 계정과 MagicDNS, HTTPS 설정을 확인하세요. 인증서 오류가 계속되면 연결하지 마세요.";
+            case "screen","control" -> "시스템 설정 → 개인정보 보호 및 보안에서 Alpha Remote를 허용하고 앱을 다시 여세요.";
+            case "no-display" -> "상대 기기에서 모니터를 연결하거나 가상 화면을 만든 뒤 다시 확인하세요.";
+            default -> prepare;
+        };
+        return message(issue)+(detail.isEmpty()?"":"\n\n"+detail);
+    }
 }

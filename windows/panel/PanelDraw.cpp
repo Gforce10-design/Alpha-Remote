@@ -203,6 +203,11 @@ static void drawControl(int id) {
                             dbr.Get(), 1.0f);
         }
         const auto &peer = peers[index];
+        if (peer.header) {
+            drawText(peer.name,fmtMedium.Get(),pxf(16.0f),0,float(bw)-pxf(32.0f),float(bh),muted);
+            rt->SetTransform(D2D1::Matrix3x2F::Identity());
+            return;
+        }
         const bool isOffline = !peer.available;
         const bool isControlling = !isOffline && !stalePeers && peerIsControlling(peer);
         const bool isViewing = !isOffline && !stalePeers && peer.viewing && !isControlling;
@@ -210,7 +215,7 @@ static void drawControl(int id) {
         const std::wstring fbKey = peerFeedbackKey(peer);
         const auto fbIt = peerWakeFeedback.find(fbKey);
         const bool hasWakeFeedback = isOffline && fbIt != peerWakeFeedback.end() && GetTickCount64() < fbIt->second.expiresAt;
-        const bool hasAction = !isOffline || peer.canWake;
+        const bool hasAction = !stalePeers || !isOffline || peer.canWake;
         auto connectLabel = hasAction ? peerActionLabel(peer) : std::wstring();
         float labelW = hasAction ? measureTextWidth(connectLabel, fmtSemiBold.Get()) : 0.0f;
         float btnW = peerActionButtonWidth(bw);
@@ -238,7 +243,8 @@ static void drawControl(int id) {
             float dotR = pxf(3.0f);
             auto dotBr = makeBrush(muted);
             rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(pxf(63.0f), pxf(38.0f)), dotR, dotR), dotBr.Get());
-            drawText(formatOfflineSubtitle(peer), fmtSmall.Get(),
+            drawText(peer.section==AR_HIDDEN ? (model.language=="ko" ? L"이 PC에서 숨김" : L"Hidden on this PC") :
+                    formatOfflineSubtitle(peer), fmtSmall.Get(),
                      pxf(71.0f), pxf(29.0f), std::max(pxf(50.0f), textRight - pxf(83.0f)), pxf(18.0f), muted);
         } else if (stalePeers) {
             float dotR = pxf(3.0f);

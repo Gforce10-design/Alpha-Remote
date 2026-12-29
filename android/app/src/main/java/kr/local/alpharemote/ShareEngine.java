@@ -12,6 +12,7 @@ final class ShareEngine {
     static native String directoryLogin();
     static native String phase();
     static native String link();
+    static native void pairVPN(String ip);
     static native void identity(byte[] label, boolean tablet);
     static native boolean begin(byte[] secret, int width, int height, boolean control);
     static native void frame(byte[] data, int width, int height, boolean key);

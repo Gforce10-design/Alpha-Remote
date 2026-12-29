@@ -18,6 +18,7 @@ typedef enum {
 
 typedef struct {
     char id[128];
+    char platform[32], vpn_node_id[128];
     char hostname[128];
     char dns[256];
     char ipv4[64];

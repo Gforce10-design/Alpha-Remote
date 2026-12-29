@@ -21,6 +21,10 @@ struct Home: View {
     @State private var sharing=false
     @State private var linkDevices=false
     @State private var order=DeviceOrder()
+    @State private var setupMessage=""
+    @State private var showSetup=false
+    @State private var servicesOpen=false
+    @State private var hiddenOpen=false
     @AppStorage("alpha.localName") private var displayName=""
     @State private var nameEntry=""
     @State private var editingName=false
@@ -28,13 +32,17 @@ struct Home: View {
     @ViewBuilder
     private var deviceDirectory: some View {
         let linked=search.source=="linked"
-        let control=search.computers.filter{$0.available && !$0.readOnly}.count
-        let watch=search.computers.filter{$0.available && $0.readOnly}.count
-        let checking=search.computers.filter{$0.issue == .checking}.count
-        let unavailable=search.computers.count-control-watch-checking
+        let rows=order.grouped(search.computers)
+        let devices=rows.filter{$0.place == .main}.map(\.route)
+        let apps=rows.filter{$0.place == .apps}
+        let hidden=rows.filter{$0.place == .hidden}
+        let control=devices.filter{$0.available && !$0.readOnly}.count
+        let watch=devices.filter{$0.available && $0.readOnly}.count
+        let checking=devices.filter{$0.issue == .checking}.count
+        let unavailable=devices.count-control-watch-checking
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Text(linked ? "다른 기기 \(search.computers.count)대" : "연결 가능한 기기 \(search.computers.count)대").font(.headline)
+                Text(linked ? "내 기기 \(devices.count)대" : "연결 가능한 기기 \(devices.count)대").font(.headline)
                 Spacer()
                 Button("새로고침"){search.start()}
             }
@@ -62,36 +70,75 @@ struct Home: View {
                     "내 Tailscale 기기를 확인하고 있습니다…").font(.subheadline).foregroundStyle(.secondary)
             }
         }
-        ForEach(order.sorted(search.computers,key:{ $0.id },rank:{ $0.rank })) { device in
+        VStack(spacing:10) {
+            cards(rows.filter{$0.place == .main},linked:linked)
+            if !apps.isEmpty {
+                DisclosureGroup("앱 및 서비스  \(apps.count)",isExpanded:$servicesOpen) {
+                    cards(apps,linked:linked)
+                }.padding(.vertical,6)
+            }
+            if !hidden.isEmpty {
+                DisclosureGroup("숨긴 기기  \(hidden.count)",isExpanded:$hiddenOpen) {
+                    cards(hidden,linked:linked)
+                }.padding(.vertical,6)
+            }
+        }
+        .alert("연결 안내",isPresented:$showSetup) {
+            Button("닫기",role:.cancel){}
+            Button("다시 확인"){search.start()}
+        } message:{Text(setupMessage)}
+    }
+    private func cards(_ rows:[DeviceGroup<Computer>],linked:Bool)->some View {
+        ForEach(rows) { row in
             HStack(spacing:0) {
-                deviceButton(device,linked:linked)
-                if let id=device.nodeID {
-                    let pinned=order.contains(id)
-                    Button {order.toggle(id)} label:{
-                        Image(systemName:pinned ? "star.fill":"star")
-                            .frame(width:44,height:52)
-                            .foregroundStyle(pinned ? Color.yellow:Color.secondary)
-                    }.accessibilityLabel(pinned ? "즐겨찾기 해제":"즐겨찾기 추가")
+                deviceButton(row,linked:linked)
+                if row.route.nodeID != nil {
+                    let pinned=order.contains(row.id)
+                    Menu {
+                        Button(pinned ? "즐겨찾기 해제" : "즐겨찾기 추가", systemImage:pinned ? "star.slash" : "star") {order.toggle(row.id)}
+                        Divider()
+                        ForEach(DevicePlace.allCases,id:\.self) {place in
+                            let title=place == .hidden ? "기기 숨기기" : place.label(true)
+                            Button {
+                                order.move(row.id,to:place)
+                            } label: {
+                                if place==order.placement(row.id) {Label(title,systemImage:"checkmark")}
+                                else {Text(title)}
+                            }
+                        }
+                    } label: {
+                        Image(systemName:"ellipsis.circle").frame(width:44,height:52)
+                    }.accessibilityLabel(row.route.name+" 기기 정보와 표시 위치")
                 }
             }.background(.thinMaterial,in:RoundedRectangle(cornerRadius:14))
         }
     }
 
-    private func deviceButton(_ device:Computer,linked:Bool)->some View {
+    private func deviceButton(_ row:DeviceGroup<Computer>,linked:Bool)->some View {
+        let device=row.route
+        let service=row.place == .apps && !device.available
         let host=String(device.origin?.host?.split(separator:".").first ?? "")
         let showAddress = linked || search.computers.filter({$0.name == device.name}).count>1
         return Button {
-            guard let current=search.computers.first(where:{$0.id==device.id}),current.available else{return}
-            if let id=current.nodeID {order.opened(id)}
-            destination=current
+            guard let current=order.grouped(search.computers).first(where:{$0.id==row.id}),
+                  current.place==row.place,current.route.id==device.id,current.route.origin==device.origin else{return}
+            if row.place == .hidden {order.move(row.id,to:.automatic);return}
+            if let issue=current.route.issue {
+                setupMessage=issue.help(platform:device.platform,service:row.place == .apps,korean:true)
+                showSetup=true
+                return
+            }
+            guard device.available,current.route.available,current.route.readOnly==device.readOnly else{return}
+            if current.route.nodeID != nil {order.opened(row.id)}
+            destination=current.route
         } label: {
             HStack(spacing:12) {
-                Image(systemName:device.symbol).foregroundStyle(device.available ? Color.cyan:Color.secondary).frame(width:28)
+                Image(systemName:service ? "square.grid.2x2" : device.symbol).foregroundStyle(device.available ? Color.cyan:Color.secondary).frame(width:28)
                 VStack(alignment:.leading,spacing:5) {
-                    Text(device.name).font(.headline)
-                    Text("\(Computer.sourceKind) → \(device.kind)").font(.subheadline).foregroundStyle(.secondary)
+                    Text((order.contains(row.id) ? "★ " : "")+device.name).font(.headline)
+                    Text(service ? "앱 및 서비스" : "\(Computer.sourceKind) → \(device.kind)").font(.subheadline).foregroundStyle(.secondary)
                     if showAddress && !host.isEmpty && host.lowercased() != device.name.lowercased() {
-                        Text(host).font(.caption).foregroundStyle(.secondary)
+                        Text((row.paired ? "공유용 등록과 통합 · " : "")+host).font(.caption).foregroundStyle(.secondary)
                     }
                     if let issue=device.issue {
                         Text(issue.label(korean:true)).font(.footnote).foregroundStyle(.orange)
@@ -100,13 +147,13 @@ struct Home: View {
                     }
                 }.multilineTextAlignment(.leading)
                 Spacer(minLength:0)
-                Text(device.issue == .checking ? "확인 중" : !device.available ? "연결 불가" :
+                Text(row.place == .hidden ? "다시 표시" : device.issue == .checking ? "확인 중" : !device.available ? "연결 안내" :
                      device.readOnly ? "보기 전용" : "제어하기")
                     .font(.caption.bold()).foregroundStyle(!device.available ? Color.secondary : device.readOnly ? Color.orange : Color.mint)
                     .fixedSize(horizontal:true,vertical:false)
-                if device.available { Image(systemName:"chevron.right") }
+                if device.available && row.place != .hidden { Image(systemName:"chevron.right") }
             }.padding(.vertical,14).padding(.leading,12).padding(.trailing,device.nodeID==nil ? 12:0).contentShape(Rectangle())
-        }.buttonStyle(DirectoryButtonStyle()).disabled(!device.available)
+        }.buttonStyle(DirectoryButtonStyle())
     }
     var body: some View {
         NavigationStack {

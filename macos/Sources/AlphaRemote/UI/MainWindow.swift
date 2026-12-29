@@ -58,6 +58,7 @@ final class HubViewController: NSViewController {
     private var observers: [NSObjectProtocol] = []
     private var peerRowsByID: [String: PeerRow] = [:]
     private var renderedPeerIDs: [String] = []
+    private var expandedSections=Set<DevicePlace>()
     private var renderedState: HubState?
 
     init(model: HubViewModel, onDesiredHeight: ((CGFloat) -> Void)? = nil) {
@@ -341,12 +342,15 @@ final class HubViewController: NSViewController {
         }
 
         // Devices section
-        let controlCount = state.peers.filter { $0.available && !$0.viewOnly }.count
-        let viewCount = state.peers.filter { $0.available && $0.viewOnly }.count
-        let blocked = state.peers.count - controlCount - viewCount
+        let devices=state.peers.filter{(state.sections[$0.id] ?? .main) == .main}
+        let controlCount = devices.filter { $0.available && !$0.viewOnly }.count
+        let viewCount = devices.filter { $0.available && $0.viewOnly }.count
+        let checking = devices.filter { $0.issue == .checking }.count
+        let blocked = devices.count - controlCount - viewCount - checking
         devicesTitleLabel.stringValue = lang.resolvedCode == "ko"
-            ? "다른 기기 \(state.peers.count)대 · 제어 \(controlCount) · 보기 \(viewCount) · 불가 \(blocked)"
-            : "Other devices \(state.peers.count) · Control \(controlCount) · View \(viewCount) · Unavailable \(blocked)"
+            ? "내 기기 \(devices.count)대 · 제어 \(controlCount) · 보기 \(viewCount) · 불가 \(blocked)"
+            : "My devices \(devices.count) · Control \(controlCount) · View \(viewCount) · Unavailable \(blocked)"
+        if checking>0 { devicesTitleLabel.stringValue += lang.resolvedCode == "ko" ? " · 확인 중 \(checking)" : " · Checking \(checking)" }
         let showSpinner = state.discovering && state.peers.isEmpty
         devicesSpinner.isHidden = !showSpinner
         if showSpinner { devicesSpinner.startAnimation(nil) } else { devicesSpinner.stopAnimation(nil) }
@@ -525,8 +529,55 @@ final class HubViewController: NSViewController {
         renderedPeerIDs.removeAll()
     }
 
+    private func showRegistration(_ peer:DesktopPeer) {
+        guard let (id,preference)=model.placement(peer) else{return}
+        let ko=AppLanguage.shared.resolvedCode == "ko"
+        let panel=NSAlert()
+        panel.messageText=peer.name
+        let current=model.makeState()
+        let service=current.sections[peer.id] == .apps
+        var info = peer.issue?.help(platform:peer.directoryPlatform,service:service,korean:ko)
+            ?? peer.direction(incoming:current.incomingPeerIDs.contains(peer.id),korean:ko)
+        if current.pairedIDs.contains(peer.id) {
+            info += ko ? "\n\n일반 등록과 공유용 등록을 함께 표시합니다." : "\n\nGrouped with its VPN registration."
+        }
+        if !peer.registrationHost.isEmpty { info += "\n\n" + peer.registrationHost.trimmingCharacters(in:CharacterSet(charactersIn:".")) }
+        info += ko ? "\n목록 변경은 이 Mac에만 적용됩니다." : "\nChanges only affect the list on this Mac."
+        panel.informativeText=info
+        let choices=NSPopUpButton(frame:NSRect(x:0,y:0,width:265,height:28))
+        choices.addItems(withTitles:DevicePlace.allCases.map { $0 == .hidden ? (ko ? "기기 숨기기":"Hide device") : $0.label(ko) })
+        choices.selectItem(at:DevicePlace.allCases.firstIndex(of:preference) ?? 0)
+        choices.setAccessibilityLabel(ko ? "목록에 표시할 위치":"List placement")
+        panel.accessoryView=choices
+        panel.addButton(withTitle:ko ? "저장":"Save")
+        panel.addButton(withTitle:ko ? "취소":"Cancel")
+        if !peer.available { panel.addButton(withTitle:ko ? "다시 확인":"Refresh") }
+        guard let window=view.window else {return}
+        panel.beginSheetModal(for:window) { [weak self] response in
+            if response == .alertFirstButtonReturn, DevicePlace.allCases.indices.contains(choices.indexOfSelectedItem) {
+                self?.model.move(peer,id:id,to:DevicePlace.allCases[choices.indexOfSelectedItem])
+            } else if response == .alertThirdButtonReturn {self?.model.refreshPeers()}
+        }
+    }
+
+    @objc private func toggleSection(_ button:NSButton) {
+        guard let raw=button.identifier?.rawValue, let place=DevicePlace(rawValue:raw) else{return}
+        if !expandedSections.insert(place).inserted {expandedSections.remove(place)}
+        render(model.makeState(),force:true)
+    }
+
     private func syncPeerRows(state: HubState, lang: AppLanguage) {
-        let newIDs = state.peers.map(\.id)
+        let ko=lang.resolvedCode == "ko"
+        let sections:[DevicePlace]=[.main,.apps,.hidden]
+        let grouped = Dictionary(grouping:state.peers){state.sections[$0.id] ?? .main}
+        var newIDs=[lang.resolvedCode]
+        var visible=[DesktopPeer]()
+        for section in sections {
+            guard let peers=grouped[section] else {continue}
+            let show=section == .main || expandedSections.contains(section)
+            newIDs.append("/\(section.rawValue)/\(peers.count)/\(show)")
+            if show {newIDs.append(contentsOf:peers.map(\.id));visible += peers}
+        }
 
         if newIDs != renderedPeerIDs {
             for id in Array(peerRowsByID.keys) where !newIDs.contains(id) {
@@ -534,39 +585,66 @@ final class HubViewController: NSViewController {
             }
             removeAllPeerStackSubviews()
 
-            for (index, peer) in state.peers.enumerated() {
-                if index > 0 {
-                    peersStack.addArrangedSubview(HubTheme.makeDivider(alpha: 0.45, leadingInset: 62))
+            for section in sections {
+                guard let peers=grouped[section] else {continue}
+                if section != .main {
+                    let open=expandedSections.contains(section)
+                    if !peersStack.arrangedSubviews.isEmpty { peersStack.addArrangedSubview(HubTheme.makeDivider(alpha:0.45)) }
+                    let title=(open ? "▾   " : "▸   ")+section.label(ko)+"   "+String(peers.count)
+                    let header=NSButton(title:title,target:self,action:#selector(toggleSection(_:)))
+                    header.identifier=NSUserInterfaceItemIdentifier(section.rawValue)
+                    header.isBordered=false
+                    header.alignment = .left
+                    header.contentTintColor = .secondaryLabelColor
+                    header.font = .systemFont(ofSize:13,weight:.semibold)
+                    header.heightAnchor.constraint(equalToConstant:38).isActive=true
+                    header.setAccessibilityLabel(section.label(ko)+" "+String(peers.count))
+                    let container=NSView()
+                    container.addSubview(header)
+                    header.translatesAutoresizingMaskIntoConstraints=false
+                    header.pinEdges(to:container,horizontal:16,vertical:2)
+                    peersStack.addArrangedSubview(container)
+                    if !open {continue}
                 }
-                let row: PeerRow
-                if let existing = peerRowsByID[peer.id] {
-                    row = existing
-                } else {
-                    let created = PeerRow(
-                        peer: peer,
-                        incoming: state.incomingPeerIDs.contains(peer.id),
-                        isConnecting: state.connectingPeerIDs.contains(peer.id),
-                        isWaking: state.wakingPeerIDs.contains(peer.id),
-                        wakeFeedback: state.peerWakeFeedback[peer.id],
-                        copiedURL: state.copiedPeerID == peer.id,
-                        onConnect: { [weak self] targetPeer in self?.model.connect(to: targetPeer) },
-                        onWake: { [weak self] targetPeer in self?.model.wake(peer: targetPeer) },
-                        onCopyURL: { [weak self] targetPeer in self?.model.copyPeerURL(targetPeer) },
-                        onOpenTroubleshooting: { [weak self] in
-                            guard let self else { return }
-                            NSWorkspace.shared.open(self.troubleshootingURL())
-                        },
-                        onFavorite:{ [weak self] in self?.model.toggleFavorite($0) }
-                    )
-                    peerRowsByID[peer.id] = created
-                    row = created
+                for (index, peer) in peers.enumerated() {
+                    if index > 0 {
+                        peersStack.addArrangedSubview(HubTheme.makeDivider(alpha: 0.45, leadingInset: 62))
+                    }
+                    let row: PeerRow
+                    if let existing = peerRowsByID[peer.id] {
+                        row = existing
+                    } else {
+                        let created = PeerRow(
+                            peer: peer,
+                            incoming: state.incomingPeerIDs.contains(peer.id),
+                            isConnecting: state.connectingPeerIDs.contains(peer.id),
+                            isWaking: state.wakingPeerIDs.contains(peer.id),
+                            wakeFeedback: state.peerWakeFeedback[peer.id],
+                            copiedURL: state.copiedPeerID == peer.id,
+                            onConnect: { [weak self] targetPeer in self?.model.connect(to: targetPeer) },
+                            onWake: { [weak self] targetPeer in self?.model.wake(peer: targetPeer) },
+                            onCopyURL: { [weak self] targetPeer in self?.model.copyPeerURL(targetPeer) },
+                            onOpenTroubleshooting: { [weak self] in
+                                guard let self else { return }
+                                NSWorkspace.shared.open(self.troubleshootingURL())
+                            },
+                            onFavorite:{ [weak self] in self?.model.toggleFavorite($0) },
+                            onDetails:{ [weak self] in self?.showRegistration($0) },
+                            onRestore:{ [weak self] peer in
+                                guard let self,let (id,_)=self.model.placement(peer) else{return}
+                                self.model.move(peer,id:id,to:.automatic)
+                            }
+                        )
+                        peerRowsByID[peer.id] = created
+                        row = created
+                    }
+                    peersStack.addArrangedSubview(row.view)
                 }
-                peersStack.addArrangedSubview(row.view)
             }
             renderedPeerIDs = newIDs
         }
 
-        for peer in state.peers {
+        for peer in visible {
             peerRowsByID[peer.id]?.update(
                 peer: peer,
                 incoming: state.incomingPeerIDs.contains(peer.id),
@@ -575,6 +653,8 @@ final class HubViewController: NSViewController {
                 wakeFeedback: state.peerWakeFeedback[peer.id],
                 copiedURL: state.copiedPeerID == peer.id,
                 pinned: state.favorites.contains(peer.id),
+                hidden: state.sections[peer.id] == .hidden,
+                paired: state.pairedIDs.contains(peer.id),
                 lang: lang
             )
         }
@@ -602,7 +682,7 @@ final class HubViewController: NSViewController {
         ]
         let prefix = map[AppLanguage.shared.resolvedCode] ?? ""
         _ = prefix // the fork has one English guide
-        return URL(string: "https://github.com/kstost/cokactail/blob/main/SKILL.md")!
+        return URL(string: "https://github.com/Gforce10-design/Alpha-Remote#readme")!
     }
 
     @objc private func toggleLaunchAtLogin(_ sender: NSButton) {

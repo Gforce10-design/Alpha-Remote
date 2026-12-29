@@ -326,6 +326,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                    .set("reason", alpha_issue_code(p.issue))
                    .set("deviceType", p.deviceType.empty() ? "laptop" : p.deviceType)
                    .set("viewOnly", p.viewOnly)
+                   .set("vpnNodeID",p.vpnNodeId)
                    .set("available", p.available)
                    .set("canWake", p.issue==AR_OFFLINE && !p.lan.empty())
                    .set("viewing", p.viewing);

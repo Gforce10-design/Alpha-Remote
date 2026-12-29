@@ -98,7 +98,7 @@ void printHelp() {
         "  alpharemote wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC\n"
         "  alpharemote --help                  Show this help message\n"
         "\n"
-        "Troubleshooting & agent guide: https://github.com/kstost/cokactail/blob/main/SKILL.md\n",
+        "Troubleshooting & agent guide: https://github.com/Gforce10-design/Alpha-Remote#readme\n",
         stdout);
     std::fflush(stdout);
 }

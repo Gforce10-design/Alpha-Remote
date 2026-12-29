@@ -92,7 +92,7 @@ enum AlphaRemoteCLI {
           alpharemote wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
           alpharemote --help                  Show this help message
 
-        Troubleshooting & agent guide: https://github.com/kstost/cokactail/blob/main/SKILL.md
+        Troubleshooting & agent guide: https://github.com/Gforce10-design/Alpha-Remote#readme
         """)
     }
 
@@ -559,7 +559,7 @@ enum AlphaRemoteCLI {
         if !actions.isEmpty { printSectionC("\nAction required:", actions) }
         if !hints.isEmpty { printSectionC("\nHints:", hints) }
         if !actions.isEmpty || !hints.isEmpty {
-            puts("\nHelp:     https://github.com/kstost/cokactail/blob/main/SKILL.md")
+            puts("\nHelp:     https://github.com/Gforce10-design/Alpha-Remote#readme")
         }
         return 0
     }

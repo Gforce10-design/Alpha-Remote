@@ -1,6 +1,9 @@
 import Foundation
 
-struct DesktopPeer: Sendable, Equatable {
+struct DesktopPeer: Sendable, Equatable, DirectoryItem {
+    let registrationHost: String
+    let vpnNodeID: String?
+    var directoryPlatform: String { platform ?? "" }
     let id: String
     let name: String
     let available: Bool
@@ -58,8 +61,12 @@ struct DesktopPeer: Sendable, Equatable {
         url: URL? = nil,
         lan: [LANInterface] = [],
         lastSeen: Date? = nil,
-        issue: PeerIssue? = nil
+        issue: PeerIssue? = nil,
+        registrationHost: String? = nil,
+        vpnNodeID: String? = nil
     ) {
+        self.registrationHost = registrationHost ?? url?.host ?? name
+        self.vpnNodeID = vpnNodeID
         self.id = id
         self.name = name
         self.available = available
@@ -140,7 +147,7 @@ enum PeerDiscovery {
         let known = cleanName(recent[node.ID] ?? cached?.name ?? "")
         return DesktopPeer(id:node.ID, name:known.isEmpty ? cleanName(node.deviceName) : known,
             available:false, deviceType:cached?.deviceType, platform:node.OS,
-            lan:issue == .offline ? cached?.lan ?? [] : [], lastSeen:parseRFC3339(node.LastSeen), issue:issue)
+            lan:issue == .offline ? cached?.lan ?? [] : [], lastSeen:parseRFC3339(node.LastSeen), issue:issue, registrationHost:node.DNSName)
     }
 
     static func interpret(node: TSAccess.Node, cached: CachedPeerWOL?, recent: [String:String],
@@ -169,7 +176,8 @@ enum PeerDiscovery {
                            deviceType: deviceType, platform: platform,
                            viewOnly: JSONObject.bool(dict, "viewOnly") ?? (platform == "android" || platform == "ios"),
                            url: url, lan: ready ? (lan.isEmpty ? cached?.lan ?? [] : lan) : [],
-                           issue: ready ? nil : .reason(dict["reason"] as? String))
+                           issue: ready ? nil : .reason(dict["reason"] as? String), registrationHost:node.DNSName,
+                           vpnNodeID: platform==node.OS.lowercased() ? dict["vpnNodeID"] as? String : nil)
     }
 
     static func parseRFC3339(_ raw: String?) -> Date? {
@@ -241,7 +249,7 @@ enum PeerDiscovery {
                 if peer.issue == issue {return peer}
                 return DesktopPeer(id:node.ID,name:peer.name,available:false,
                     deviceType:peer.deviceType,platform:node.OS,lan:issue == .offline ? peer.lan : [],
-                    lastSeen:parseRFC3339(node.LastSeen),issue:issue)
+                    lastSeen:parseRFC3339(node.LastSeen),issue:issue, registrationHost:node.DNSName)
             }
             if peer.issue?.remoteOffline==true || (peer.available && peer.url != node.url) {
                 return unavailable(node:node,issue:.checking,cached:nil,recent:[:])
@@ -249,7 +257,8 @@ enum PeerDiscovery {
             guard peer.available else{return peer}
             return DesktopPeer(id:peer.id,name:peer.name,available:true,latencyMs:peer.latencyMs,
                 networkPath:node.activeNetworkPath ?? peer.networkPath, viewing:peer.viewing,
-                deviceType:peer.deviceType,platform:peer.platform,viewOnly:peer.viewOnly,url:peer.url,lan:peer.lan)
+                deviceType:peer.deviceType,platform:peer.platform,viewOnly:peer.viewOnly,url:peer.url,lan:peer.lan,
+                registrationHost:node.DNSName,vpnNodeID:peer.vpnNodeID)
         })
         WakeOnLAN.cacheOnlinePeers(finalPeers, to: wolCacheURL)
         return finalPeers

@@ -153,6 +153,7 @@ final class Sharing:ObservableObject {
         var data=secret
         secret.removeAll()
         work.async {
+            AlphaPairVPN(Discovery.vpnAddress())
             let ok=data.withUnsafeMutableBytes {AlphaShare($0.baseAddress,Int32($0.count),w,h,0)}
             data.resetBytes(in:0..<data.count)
             DispatchQueue.main.async {

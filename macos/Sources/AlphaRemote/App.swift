@@ -344,12 +344,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let peerItemTag = 100
 
     private func makePeerItems() -> [NSMenuItem] {
-        if peers.isEmpty {
+        let shown=DeviceOrder().grouped(peers).filter { $0.place == .main || host.media.isControlled(by:$0.route.id) }
+        if shown.isEmpty {
             let item = NSMenuItem(title: discoveryMessage, action: nil, keyEquivalent: "")
             item.tag = Self.peerItemTag
             return [item]
         }
-        return DeviceOrder().sorted(peers,key:{$0.id},rank:{$0.priority}).map { peer in
+        return shown.map { group in
+            let peer=group.route
             let incoming = host.media.isControlled(by: peer.id)
             let title: String
             if incoming { title = AppLanguage.t("menu.controlling", ["name": peer.name]) }

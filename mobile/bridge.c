@@ -76,3 +76,10 @@ JNIEXPORT jbyteArray JNICALL METHOD(actions)(JNIEnv *env,jclass type) {
 }
 JNIEXPORT jboolean JNICALL METHOD(needsKeyframe)(JNIEnv *env,jclass type) {return AlphaNeedsKeyframe()!=0;}
 JNIEXPORT void JNICALL METHOD(stop)(JNIEnv *env,jclass type) {AlphaStop();}
+
+JNIEXPORT void JNICALL METHOD(pairVPN)(JNIEnv *env,jclass type,jstring localIP) {
+    const char *ip=(*env)->GetStringUTFChars(env,localIP,NULL);
+    if (!ip) return;
+    AlphaPairVPN((char*)ip);
+    (*env)->ReleaseStringUTFChars(env,localIP,ip);
+}

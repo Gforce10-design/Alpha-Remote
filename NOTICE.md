@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.8, 29 December 2026
+
+The client distinguishes physical devices, app registrations and locally hidden entries. Active mobile hosts can provide the same owner's matching Tailscale VPN node ID as a display hint. The native lists retain the verified sharing origin and display setup guidance. Desktop password prompts and support links now use the fork's name.
+
 ## Alpha Remote 1.3.7, 28 December 2026
 
 The native device lists retain visible, same-owner Tailscale registrations and distinguish verified remote control, view-only sessions and unavailable devices. Mobile apps reuse their embedded Tailscale registration for a local status query independent of capture and certificate issuance. Favorites and recent selections are stored on the viewer.

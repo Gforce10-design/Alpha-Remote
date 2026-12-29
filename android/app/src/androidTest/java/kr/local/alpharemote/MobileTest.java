@@ -300,6 +300,10 @@ public final class MobileTest extends Instrumentation {
                         throw new AssertionError("late callback erased directory");
                 });
             }
+            if ("groups".equals(preview) || "groups-ui".equals(preview)) {
+                runOnMainSync(() -> groupsPreview(launch,tablet,target,labels));
+                waitForIdleSync();
+            }
             if (login) {
                 runOnMainSync(launch::finish);
                 waitForIdleSync();
@@ -314,11 +318,57 @@ public final class MobileTest extends Instrumentation {
             Bundle notice = new Bundle();
             notice.putString("fixture","route-ready");
             sendStatus(7,notice);
-            SystemClock.sleep(6500);
+            SystemClock.sleep("groups-ui".equals(preview) ? 45000 : 6500);
         } finally {
             if (activity!=null) runOnMainSync(activity::finish);
-            labels.edit().putString("local_display_name", original).commit();
+            var restore=labels.edit().putString("local_display_name", original);
+            if ("groups".equals(preview)||"groups-ui".equals(preview)) {
+                for (String id:new String[]{"studio","mini","msi","phone","office","droidpod","minis-android","nvsync-office","alpha-android-1"})
+                    restore.remove("group:fixture-"+id).remove("star:fixture-"+id);
+            }
+            restore.commit();
         }
+    }
+
+    private HostDiscovery.Computer sample(String id,String name,String os,String issue) {
+        return new HostDiscovery.Computer(URI.create("https://"+id+".demo.ts.net:7443/"),name,os,1L,
+            "android".equals(os)?"phone":"desktop",false,issue,"fixture-"+id);
+    }
+
+    private void groupsPreview(MainActivity launch,boolean tablet,String target,android.content.SharedPreferences labels) {
+        var phone=sample("phone",target,"android","unreachable");
+        var share=new HostDiscovery.Computer(URI.create("https://alpha-android-1.demo.ts.net:7443/"),target,"android",2L,
+            tablet?"phone":"tablet",false,"","fixture-alpha-android-1",phone.id());
+        var all=java.util.Arrays.asList(sample("studio","Mac Studio","macos",""),sample("mini","Mac mini","macos",""),
+            sample("msi","MSI","linux",""),sample("office","작업실 PC","windows","unreachable"),phone,share,
+            sample("droidpod","DroidPod","android","unreachable"),sample("minis-android","minis-android","android","offline"),
+            sample("nvsync-office","nvsync-office","macos","offline"));
+        String me=tablet?"galaxy-tab":"galaxy-phone";
+        ViewGroup list=launch.findViewById(R.id.devices);
+        labels.edit().remove("group:"+phone.id()).apply();
+        launch.renderInventory(true,all,"linked",me);
+        if (list.getChildCount()!=6 || !((android.widget.TextView)launch.findViewById(R.id.discoveryState)).getText().toString().contains("5대"))
+            throw new AssertionError("physical and secondary registration count");
+        View phoneRow=list.getChildAt(3);
+        if (!phoneRow.isClickable() || !((android.widget.TextView)phoneRow.findViewById(R.id.deviceHint)).getText().toString().contains("통합"))
+            throw new AssertionError("lost verified mobile target");
+        list.getChildAt(5).performClick();
+        if (list.getChildCount()!=9) throw new AssertionError("expand apps");
+        launch.renderInventory(true,all,"linked",me);
+        if (list.getChildCount()!=9) throw new AssertionError("disclosure lost on heartbeat");
+        list.getChildAt(5).performClick();
+        if (list.getChildCount()!=6) throw new AssertionError("collapse apps");
+        labels.edit().putString("group:"+phone.id(),"HIDDEN").apply();
+        launch.renderInventory(true,all,"linked",me);
+        if (phoneRow.isAttachedToWindow() || list.getChildCount()!=6) throw new AssertionError("hidden target still accessible");
+        list.getChildAt(5).performClick();
+        if(list.getChildCount()!=7 || list.getChildAt(6).isClickable())throw new AssertionError("hidden row opened viewer");
+        list.getChildAt(6).findViewById(R.id.deviceAction).performClick();
+        if(list.getChildCount()!=6 || DeviceLabels.place(launch,phone.id())!=DeviceGroups.Place.AUTO)
+            throw new AssertionError("restore lost");
+        View info=list.getChildAt(4).findViewById(R.id.deviceAction);
+        if(!info.isClickable() || !"연결 안내".contentEquals(((android.widget.TextView)info).getText()))
+            throw new AssertionError("setup action missing");
     }
 
     private void inventoryPreview(MainActivity launch, boolean tablet, String target) {
