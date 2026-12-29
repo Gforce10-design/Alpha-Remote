@@ -18,6 +18,8 @@ final class ShareEngine {
     static native boolean beginVerified(byte[] verifier, int width, int height, boolean control);
     static native void frame(byte[] data, int width, int height, boolean key);
     static native boolean needsKeyframe();
+    static native boolean viewerActive();
+    static native void videoSize(int width,int height);
     static native byte[] actions();
     static native void inputNotice(int reason);
     static native void stop();

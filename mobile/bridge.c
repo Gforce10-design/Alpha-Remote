@@ -99,6 +99,8 @@ JNIEXPORT jbyteArray JNICALL METHOD(actions)(JNIEnv *env,jclass type) {
     return result;
 }
 JNIEXPORT jboolean JNICALL METHOD(needsKeyframe)(JNIEnv *env,jclass type) {return AlphaNeedsKeyframe()!=0;}
+JNIEXPORT jboolean JNICALL METHOD(viewerActive)(JNIEnv *env,jclass type) {return AlphaViewerActive()!=0;}
+JNIEXPORT void JNICALL METHOD(videoSize)(JNIEnv *env,jclass type,jint width,jint height) {AlphaVideoSize(width,height);}
 JNIEXPORT void JNICALL METHOD(stop)(JNIEnv *env,jclass type) {AlphaStop();}
 
 JNIEXPORT void JNICALL METHOD(pairVPN)(JNIEnv *env,jclass type,jstring localIP) {

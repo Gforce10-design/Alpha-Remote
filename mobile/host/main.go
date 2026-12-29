@@ -160,10 +160,8 @@ func AlphaPhase() *C.char {
 	}
 	d.Lock()
 	defer d.Unlock()
-	if d.share != nil {
-		if s := d.share.current(); s != nil && s.connected.Load() {
-			return C.CString("connected")
-		}
+	if d.share.viewerActive() {
+		return C.CString("connected")
 	}
 	return C.CString(d.phase)
 }
@@ -275,6 +273,21 @@ func AlphaFrame(data unsafe.Pointer, length, w, height, key C.int) {
 	h.dimensions(int(w), int(height))
 	if s := h.current(); s != nil && s.connected.Load() {
 		h.sendVideo(C.GoBytes(data, length), key != 0)
+	}
+}
+
+//export AlphaViewerActive
+func AlphaViewerActive() C.int {
+	if sharedHost().viewerActive() {
+		return 1
+	}
+	return 0
+}
+
+//export AlphaVideoSize
+func AlphaVideoSize(width, height C.int) {
+	if h := sharedHost(); h != nil && width > 0 && height > 0 {
+		h.dimensions(int(width), int(height))
 	}
 }
 

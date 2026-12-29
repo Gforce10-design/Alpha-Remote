@@ -109,7 +109,9 @@
     <string name="watch_mode">화면 보기만 허용</string>
     <string name="notice_control">화면과 터치 제어 공유 중 · 누르면 중지할 수 있습니다.</string>
     <string name="notice_share">화면 공유 중 · 누르면 중지할 수 있습니다.</string>
-    <string name="share_waiting">%1$s\n%2$s · 연결 대기 중</string>
+    <string name="notice_wait_control">연결 대기 중 · 로그인 후 화면과 터치 공유</string>
+    <string name="notice_wait_view">연결 대기 중 · 로그인 후 화면만 공유</string>
+    <string name="share_waiting">%2$s · 연결 대기 중\n이 기기는 그대로 두세요. 다른 기기에서 이 기기를 선택하고 비밀번호를 입력하면 됩니다.\n%1$s</string>
     <string name="share_connected">%1$s\n%2$s · 접속 중</string>
     <string name="share_safety">신뢰하는 기기만 연결하세요. 전체 화면을 공유하면 알림과 다른 앱도 보일 수 있습니다. 공유를 끝내려면 이 화면이나 알림에서 ‘공유 중지’를 누르세요. 화면을 잠그면 공유가 종료됩니다.</string>
     <string name="need_notifications">공유 중임을 알리고 중지할 수 있도록 알림을 허용하세요.</string>

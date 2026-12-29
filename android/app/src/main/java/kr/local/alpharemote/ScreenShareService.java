@@ -66,14 +66,16 @@ public final class ScreenShareService extends Service {
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL,getString(R.string.share_title),NotificationManager.IMPORTANCE_DEFAULT));
     }
-    private Notification notification() {
+    private Notification notification(boolean connected) {
         PendingIntent end=PendingIntent.getService(this,2,new Intent(this,ScreenShareService.class)
             .setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent show=PendingIntent.getActivity(this,1,new Intent(this,ShareActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.app_icon)
             .setContentTitle(getString(R.string.share_title))
-            .setContentText(getString(controlling ? R.string.notice_control : R.string.notice_share))
+            .setContentText(getString(connected ?
+                (controlling ? R.string.notice_control : R.string.notice_share) :
+                (controlling ? R.string.notice_wait_control : R.string.notice_wait_view)))
             .setOnlyAlertOnce(true).setContentIntent(show).setOngoing(true)
             .addAction(new Notification.Action.Builder(null,getString(R.string.stop_share),end).build()).build();
     }
@@ -93,8 +95,8 @@ public final class ScreenShareService extends Service {
         }
         try {
             if (Build.VERSION.SDK_INT>=29)
-                startForeground(2026,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-            else startForeground(2026,notification());
+                startForeground(2026,notification(false),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            else startForeground(2026,notification(false));
             projection=getSystemService(MediaProjectionManager.class).getMediaProjection(Activity.RESULT_OK,consent);
             if (projection==null) throw new IllegalStateException();
             projection.registerCallback(new MediaProjection.Callback() {
@@ -126,6 +128,7 @@ public final class ScreenShareService extends Service {
     private final Runnable check=new Runnable() {
         private int ticks;
         private long nextVideoCheck;
+        private boolean hadViewer;
         @Override public void run(){
             if (closing.get())return;
             if (!getSystemService(PowerManager.class).isInteractive() ||
@@ -139,19 +142,32 @@ public final class ScreenShareService extends Service {
             // Feedback does not depend on whether the user enabled touch.
             // Check from the capture thread, separately from the input queue.
             long now=SystemClock.elapsedRealtime();
-            if (now>=nextVideoCheck) {
-                nextVideoCheck=now+100;
+            boolean connected=ShareEngine.viewerActive();
+            if (connected!=hadViewer) {
+                if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        !=android.content.pm.PackageManager.PERMISSION_GRANTED) {stopSelf();return;}
+                try {
+                    getSystemService(NotificationManager.class).notify(2026,notification(connected));
+                } catch (SecurityException denied) {stopSelf();return;}
+            }
+            if (connected!=hadViewer || now>=nextVideoCheck) {
+                // Also reconcile a brief connection that came and went while
+                // an orientation change was rebuilding the video pipeline.
+                nextVideoCheck=now+(connected?100:500);
                 video.post(()->{
                     if (!closing.get() && liveSource!=null) liveSource.poll(ShareEngine.needsKeyframe());
                 });
             }
             if (controlling) {
                 if (!RemoteTouch.available()){stopSelf();return;}
-                byte[] actions=ShareEngine.actions();
-                if (actions!=null) RemoteTouch.deliver(actions);
-                RemoteTouch.checkHeldInput();
+                if (connected) {
+                    byte[] actions=ShareEngine.actions();
+                    if (actions!=null) RemoteTouch.deliver(actions);
+                    RemoteTouch.checkHeldInput();
+                } else if (hadViewer) RemoteTouch.clearPress();
             }
-            main.postDelayed(this,controlling?16:120);
+            hadViewer=connected;
+            main.postDelayed(this,controlling && connected?16:100);
         }
     };
     private void resize(int w,int h){
@@ -165,6 +181,7 @@ public final class ScreenShareService extends Service {
         double scale=Math.min(1,1920.0/Math.max(w,h));
         width=Math.max(16,(int)(w*scale)/16*16);
         height=Math.max(16,(int)(h*scale)/16*16);
+        ShareEngine.videoSize(width,height);
         try {
             if (output!=null) output.setSurface(null);
             releaseEncoder();
@@ -191,7 +208,8 @@ public final class ScreenShareService extends Service {
                         if ((info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0) {
                             config=new byte[info.size];buf.get(config);return;
                         }
-                        if (liveSource!=null) liveSource.output();
+                        if (liveSource==null || !liveSource.acceptsOutput()) return;
+                        liveSource.output();
                         boolean sync=(info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0;
                         int prefix=sync&&config!=null?config.length:0;
                         byte[] bytes=new byte[prefix+info.size];
@@ -206,13 +224,14 @@ public final class ScreenShareService extends Service {
             encoder.start();
             if (output==null) {
                 output=projection.createVirtualDisplay("Alpha Remote",width,height,density,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,surface,null,video);
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,null,null,video);
                 if (output==null) throw new IllegalStateException();
             } else {
                 output.resize(width,height,density);
-                output.setSurface(surface);
             }
-            liveSource=new LiveFrameSource(video,output,encoder,surface,this::stopSelf);
+            liveSource=new LiveFrameSource(video,output,encoder,surface,
+                ()->!closing.get() && ShareEngine.viewerActive(),this::stopSelf);
+            liveSource.poll(ShareEngine.needsKeyframe());
         } catch (Exception failed) {stopSelf();}
     }
     private void releaseEncoder(){

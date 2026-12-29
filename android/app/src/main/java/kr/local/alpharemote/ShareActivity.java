@@ -3,6 +3,7 @@ package kr.local.alpharemote;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.media.projection.MediaProjectionManager;
 import android.media.projection.MediaProjectionConfig;
 import android.net.Uri;
@@ -45,6 +46,7 @@ public final class ShareActivity extends ComponentActivity {
     }
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean preparing, requesting, saving;
+    private SharedPreferences setup;
     private HostPasswordStore password;
     private Button manage, forget;
     private CheckBox temporary;
@@ -176,6 +178,21 @@ public final class ShareActivity extends ComponentActivity {
             handler.postDelayed(this,900);
         }
     };
+    private void prepareNetwork(boolean retry) {
+        if (lockedForChange()) return;
+        preparing=true;
+        start.setEnabled(false);
+        stop.setEnabled(false);
+        status.setText(R.string.share_loading);
+        String folder=getNoBackupFilesDir().getAbsolutePath()+"/alpha-node";
+        ShareEngine.work.execute(()->{
+            String phase=ShareEngine.phase();
+            if (retry && !phase.equals("off") && !phase.equals("connected") && !phase.equals("sharing")
+                    && !ScreenShareService.running && !ScreenShareService.hasPending()) ShareEngine.stop();
+            if ("off".equals(ShareEngine.phase())) ShareEngine.prepare(folder);
+            runOnUiThread(()->{ preparing=false;render(); });
+        });
+    }
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -183,6 +200,7 @@ public final class ShareActivity extends ComponentActivity {
         ((TextView)findViewById(R.id.shareDirection)).setText(getString(R.string.share_role,DeviceLabels.role(this)));
         ((TextView)findViewById(R.id.shareDevice)).setText(DeviceLabels.local(this));
         password=new HostPasswordStore(getApplicationContext());
+        setup=getSharedPreferences("host-setup",MODE_PRIVATE);
         field=findViewById(R.id.sharePass);
         manage=findViewById(R.id.fixedManage);
         forget=findViewById(R.id.fixedForget);
@@ -214,14 +232,7 @@ public final class ShareActivity extends ComponentActivity {
             case "error":
             case "https-required":
             case "off":
-                if (lockedForChange()) return;
-                preparing = true;
-                start.setEnabled(false);
-                ShareEngine.work.execute(() -> {
-                    if (!"off".equals(ShareEngine.phase())) ShareEngine.stop();
-                    ShareEngine.prepare(getNoBackupFilesDir().getAbsolutePath()+"/alpha-node");
-                    runOnUiThread(() -> { preparing=false; render(); });
-                });
+                prepareNetwork(!current.equals("off"));
                 break;
             case "login":
                 Uri uri = Uri.parse(ShareEngine.link());
@@ -244,12 +255,22 @@ public final class ShareActivity extends ComponentActivity {
             cancelPreparation();
             if (!stopService(new Intent(this,ScreenShareService.class))) ShareEngine.work.execute(ShareEngine::stop);
         });
+        // Reopening a previously configured host may prepare HTTPS. It must
+        // never launch a permission dialog, start capture or choose touch.
+        if (state==null && setup.getBoolean("https-completed",false) &&
+                password.configured() && "off".equals(ShareEngine.phase()) &&
+                !HostDiscovery.activeVPN(this).isEmpty()) {
+            render();
+            prepareNetwork(false);
+        }
     }
     private void render() {
         if (isFinishing() || isDestroyed() || preparing) return;
         String phase=ShareEngine.phase();
         boolean sharing=phase.equals("sharing") || phase.equals("connected") || ScreenShareService.running;
         boolean ready=phase.equals("ready") && !sharing;
+        if (ready && !setup.getBoolean("https-completed",false))
+            setup.edit().putBoolean("https-completed",true).apply();
         boolean fixed=password.configured();
         boolean available=!lockedForChange();
         findViewById(R.id.passwordPanel).setVisibility(sharing?View.GONE:View.VISIBLE);

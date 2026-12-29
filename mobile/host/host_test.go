@@ -78,7 +78,13 @@ func TestPrivateMobileAPI(t *testing.T) {
 
 func TestH264AndInput(t *testing.T) {
 	h := testHost(t, true)
+	if h.viewerActive() {
+		t.Fatal("idle host requested video")
+	}
 	key := signIn(t, h)
+	if h.viewerActive() {
+		t.Fatal("login without a media connection requested video")
+	}
 	client, err := webrtc.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
@@ -123,11 +129,14 @@ func TestH264AndInput(t *testing.T) {
 		t.Fatal("answer not accepted")
 	}
 	stop := time.Now().Add(10 * time.Second)
-	for input.ReadyState() != webrtc.DataChannelStateOpen && time.Now().Before(stop) {
+	for (input.ReadyState() != webrtc.DataChannelStateOpen || !h.viewerActive()) && time.Now().Before(stop) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if input.ReadyState() != webrtc.DataChannelStateOpen {
 		t.Fatal("no data channel", client.ConnectionState())
+	}
+	if !h.viewerActive() {
+		t.Fatal("authenticated media receiver did not start picture")
 	}
 	// A synthetic Annex-B keyframe. No screen capture in this test.
 	// The image pauses before the fourth frame. Its timestamp, rather
@@ -185,5 +194,8 @@ func TestH264AndInput(t *testing.T) {
 	}
 	if serve(h, "POST", "/api/auth/logout", key, nil).Code != 200 || h.current() != nil {
 		t.Fatal("disconnect")
+	}
+	if h.viewerActive() {
+		t.Fatal("logout left display active")
 	}
 }

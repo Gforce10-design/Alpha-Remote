@@ -86,6 +86,19 @@ func randomID() string {
 	return hex.EncodeToString(b[:])
 }
 func (h *host) current() *mobileSession { h.mu.Lock(); defer h.mu.Unlock(); return h.viewer }
+
+// An authenticated web request alone is not a request for screen frames.
+// Wait until the current viewer has an actual WebRTC transport.
+func (h *host) viewerActive() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.viewer
+	return h.active && s != nil && s.connected.Load() && !s.ended.Load() && h.auth.valid(s.grant)
+}
+
 func (h *host) owns(s *mobileSession) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()

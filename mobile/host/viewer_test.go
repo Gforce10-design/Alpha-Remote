@@ -123,7 +123,7 @@ func TestMobileViewer(t *testing.T) {
 			for {
 				select {
 				case <-ticker.C:
-					if s := h.current(); s != nil && s.connected.Load() {
+					if s := h.current(); s != nil && h.viewerActive() {
 						if s.keyframe.Load() {
 							index = 0
 						}

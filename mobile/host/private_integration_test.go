@@ -227,11 +227,14 @@ func privateNetworkRoundTrip(t testing.TB) {
 		}
 		stopOn(session.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer.SDP}), "remote-sdp")
 		until := time.Now().Add(12 * time.Second)
-		for channel.ReadyState() != webrtc.DataChannelStateOpen && time.Now().Before(until) {
+		for (channel.ReadyState() != webrtc.DataChannelStateOpen || !h.viewerActive()) && time.Now().Before(until) {
 			time.Sleep(30 * time.Millisecond)
 		}
 		if channel.ReadyState() != webrtc.DataChannelStateOpen {
 			t.Fatalf("no SCTP channel (%s)", session.ConnectionState().String())
+		}
+		if !h.viewerActive() {
+			t.Fatal("private video remained in standby after sign-in")
 		}
 		want := 1
 		if len(samples) == 0 {
@@ -296,7 +299,7 @@ func privateNetworkRoundTrip(t testing.TB) {
 		}
 		t.Log("CHECK 105s: original video still live")
 		waitUntil(132)
-		if h.current() != nil {
+		if h.current() != nil || h.viewerActive() {
 			t.Fatal("idle video not retired")
 		}
 		send("GET", "/api/status", nil, 200, nil)
@@ -312,7 +315,7 @@ func privateNetworkRoundTrip(t testing.TB) {
 		t.Log("CHECK 295s: heartbeat still accepted")
 		waitUntil(305)
 		send("GET", "/api/status", nil, 401, nil)
-		if h.current() != nil {
+		if h.current() != nil || h.viewerActive() {
 			t.Fatal("absolute expiry left active media")
 		}
 		t.Log("CHECK 305s: both authentication and video expired")
