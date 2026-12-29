@@ -21,18 +21,17 @@ import androidx.activity.ComponentActivity;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 public final class ShareActivity extends ComponentActivity {
     private final ActivityResultLauncher<String> notifications = registerForActivityResult(
         new ActivityResultContracts.RequestPermission(), this::notificationResult);
     void notificationResult(boolean granted) {
-        if (granted) requestProjection();
-        else {
-            consumeTouchChoice();
+        if (granted && prepared!=null) {
+            try {requestProjection();}
+            catch (RuntimeException failure) {cancelPreparation();status.setText(R.string.share_cancelled);}
+        } else {
+            cancelPreparation();
             status.setText(R.string.need_notifications);
         }
     }
@@ -45,7 +44,13 @@ public final class ShareActivity extends ComponentActivity {
         prompt.launch(capture);
     }
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private boolean preparing, requesting;
+    private boolean preparing, requesting, saving;
+    private HostPasswordStore password;
+    private Button manage, forget;
+    private CheckBox temporary;
+    private TextView passwordNote;
+    private byte[] prepared;
+    private int notice;
     private TextView status;
     private EditText field;
     private CheckBox control;
@@ -59,23 +64,25 @@ public final class ShareActivity extends ComponentActivity {
     }
     private final ActivityResultLauncher<Intent> prompt = registerForActivityResult(
         new ActivityResultContracts.StartActivityForResult(), this::projectionResult);
-    void projectionResult(ActivityResult result) {
-        requesting = false;
-        boolean requestedTouch = consumeTouchChoice();
-        if (result.getResultCode()!=Activity.RESULT_OK || result.getData()==null) {
-            field.getText().clear();
-            status.setText(R.string.share_cancelled);
-            return;
-        }
-        CharBuffer chars = CharBuffer.wrap(field.getText());
-        ByteBuffer utf = StandardCharsets.UTF_8.encode(chars);
-        byte[] once=new byte[utf.remaining()];
-        utf.get(once);
-        if (utf.hasArray()) Arrays.fill(utf.array(), (byte)0);
+    private void cancelPreparation() {
+        requesting=false;
+        consumeTouchChoice();
+        temporary.setChecked(false);
         field.getText().clear();
-        boolean enabled = requestedTouch && RemoteTouch.available();
-        if (once.length < 8 || once.length > 1024 || !ScreenShareService.stage(once,enabled)) {
-            Arrays.fill(once,(byte)0);
+        HostPasswordEditor.wipe(prepared);
+        prepared=null;
+    }
+
+    void projectionResult(ActivityResult result) {
+        requesting=false;
+        boolean requestedTouch=consumeTouchChoice();
+        byte[] record=prepared;
+        prepared=null;
+        temporary.setChecked(false);
+        field.getText().clear();
+        if (result.getResultCode()!=Activity.RESULT_OK || result.getData()==null || record==null ||
+                !ScreenShareService.stage(record,requestedTouch && RemoteTouch.available())) {
+            HostPasswordEditor.wipe(record);
             status.setText(R.string.share_cancelled);
             return;
         }
@@ -87,6 +94,82 @@ public final class ShareActivity extends ComponentActivity {
             status.setText(R.string.share_cancelled);
         }
     }
+
+    private boolean lockedForChange() {
+        return requesting || saving || preparing || ScreenShareService.running || ScreenShareService.hasPending();
+    }
+
+    private void editPassword() {
+        if (!lockedForChange()) HostPasswordEditor.show(this,password.configured(),this::updatePassword);
+    }
+
+    private void updatePassword(byte[] value) {
+        if (lockedForChange()) {HostPasswordEditor.wipe(value);return;}
+        boolean remove=value==null;
+        saving=true;
+        notice=0;
+        render();
+        ShareEngine.work.execute(()->{
+            byte[] record=null;
+            boolean ok=false;
+            try {
+                if (remove) password.forget();
+                else {
+                    record=ShareEngine.verifier(value);
+                    password.save(record);
+                    byte[] check=password.load();
+                    try {if (!Arrays.equals(check,record)) throw new IllegalStateException();}
+                    finally {HostPasswordEditor.wipe(check);}
+                }
+                ok=true;
+            } catch (Exception failure) { /* Do not log key or credential data. */ }
+            finally {HostPasswordEditor.wipe(value);HostPasswordEditor.wipe(record);}
+            int result=ok ? (remove?R.string.fixed_removed:R.string.fixed_set) : R.string.fixed_error;
+            runOnUiThread(()->{
+                if (isFinishing() || isDestroyed()) return;
+                saving=false;
+                notice=result;
+                temporary.setChecked(false);
+                render();
+            });
+        });
+    }
+
+    // Only the in-memory verifier crosses the consent dialog. It is never put
+    // in an intent, activity state, the clipboard or a viewer preference.
+    private void prepareCredential() {
+        if (lockedForChange()) return;
+        if (!temporary.isChecked() && !password.configured()) {editPassword();return;}
+        byte[] once=temporary.isChecked()?HostPasswordEditor.take(field):null;
+        if (temporary.isChecked() && once==null) {field.setError(getString(R.string.short_password));return;}
+        requesting=true;
+        notice=0;
+        render();
+        ShareEngine.work.execute(()->{
+            byte[] candidate=null;
+            try {candidate=once==null ? password.load() : ShareEngine.verifier(once);}
+            catch (Exception ignored) { /* Fail closed if an old key was lost. */ }
+            finally {HostPasswordEditor.wipe(once);}
+            byte[] record=candidate;
+            runOnUiThread(()->{
+                if (isFinishing() || isDestroyed() || !requesting || !"ready".equals(ShareEngine.phase())
+                        || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    HostPasswordEditor.wipe(record);
+                    cancelPreparation();
+                    return;
+                }
+                if (record==null) {cancelPreparation();notice=R.string.fixed_error;render();return;}
+                prepared=record;
+                try {
+                    if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                            !=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+                    else requestProjection();
+                } catch (RuntimeException e) {cancelPreparation();status.setText(R.string.share_cancelled);}
+            });
+        });
+    }
+
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             render();
@@ -99,7 +182,21 @@ public final class ShareActivity extends ComponentActivity {
         setContentView(R.layout.share);
         ((TextView)findViewById(R.id.shareDirection)).setText(getString(R.string.share_role,DeviceLabels.role(this)));
         ((TextView)findViewById(R.id.shareDevice)).setText(DeviceLabels.local(this));
+        password=new HostPasswordStore(getApplicationContext());
         field=findViewById(R.id.sharePass);
+        manage=findViewById(R.id.fixedManage);
+        forget=findViewById(R.id.fixedForget);
+        temporary=findViewById(R.id.temporaryMode);
+        passwordNote=findViewById(R.id.fixedState);
+        manage.setOnClickListener(v->editPassword());
+        forget.setOnClickListener(v->new AlertDialog.Builder(this)
+            .setTitle(R.string.fixed_delete).setMessage(R.string.fixed_delete_warning)
+            .setNegativeButton(R.string.cancel,null)
+            .setPositiveButton(R.string.fixed_delete,(d,w)->updatePassword(null)).show());
+        temporary.setOnCheckedChangeListener((button,checked)->{
+            if (!checked) field.getText().clear();
+            field.setVisibility(checked?View.VISIBLE:View.GONE);
+        });
         status=findViewById(R.id.shareState);
         start=findViewById(R.id.shareStart);
         stop=findViewById(R.id.shareStop);
@@ -117,7 +214,7 @@ public final class ShareActivity extends ComponentActivity {
             case "error":
             case "https-required":
             case "off":
-                if (preparing) return;
+                if (lockedForChange()) return;
                 preparing = true;
                 start.setEnabled(false);
                 ShareEngine.work.execute(() -> {
@@ -132,14 +229,10 @@ public final class ShareActivity extends ComponentActivity {
                     startActivity(new Intent(Intent.ACTION_VIEW,uri));
                 break;
             case "ready":
-                if (field.getText().length()<8) { field.setError(getString(R.string.short_password)); return; }
                 if (control.isChecked() && !RemoteTouch.available()) {
                     status.setText(R.string.touch_not_ready);return;
                 }
-                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                    notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS);
-                else requestProjection();
+                prepareCredential();
                 break;
             default:break;
             }
@@ -148,8 +241,7 @@ public final class ShareActivity extends ComponentActivity {
             if (ScreenShareService.running && hasWindowFocus()) moveTaskToBack(true);
         });
         stop.setOnClickListener(v -> {
-            field.getText().clear();
-            control.setChecked(false);
+            cancelPreparation();
             if (!stopService(new Intent(this,ScreenShareService.class))) ShareEngine.work.execute(ShareEngine::stop);
         });
     }
@@ -158,7 +250,20 @@ public final class ShareActivity extends ComponentActivity {
         String phase=ShareEngine.phase();
         boolean sharing=phase.equals("sharing") || phase.equals("connected") || ScreenShareService.running;
         boolean ready=phase.equals("ready") && !sharing;
-        field.setVisibility(ready?View.VISIBLE:View.GONE);
+        boolean fixed=password.configured();
+        boolean available=!lockedForChange();
+        findViewById(R.id.passwordPanel).setVisibility(sharing?View.GONE:View.VISIBLE);
+        manage.setEnabled(available);
+        manage.setText(fixed?R.string.fixed_change:R.string.fixed_create);
+        forget.setVisibility(fixed?View.VISIBLE:View.GONE);
+        forget.setEnabled(available);
+        passwordNote.setText(saving?R.string.fixed_saving:notice!=0?notice:fixed?R.string.fixed_set:R.string.fixed_explanation);
+        temporary.setVisibility(ready?View.VISIBLE:View.GONE);
+        temporary.setEnabled(available);
+        field.setEnabled(available);
+        control.setEnabled(available);
+        access.setEnabled(available);
+        field.setVisibility(ready && temporary.isChecked()?View.VISIBLE:View.GONE);
         control.setVisibility(ready?View.VISIBLE:View.GONE);
         access.setVisibility(ready&&!RemoteTouch.available()?View.VISIBLE:View.GONE);
         start.setVisibility(sharing?View.GONE:View.VISIBLE);
@@ -167,8 +272,9 @@ public final class ShareActivity extends ComponentActivity {
             isInMultiWindowMode() ? View.VISIBLE : View.GONE);
         boolean retry = phase.equals("error") || phase.equals("https-required") ||
                 (phase.startsWith("cert-") && !phase.equals("cert-limit"));
-        start.setEnabled(!requesting && (ready||phase.equals("login")||phase.equals("off")||retry));
+        start.setEnabled(available && (ready||phase.equals("login")||phase.equals("off")||retry));
         stop.setVisibility(phase.equals("off")?View.GONE:View.VISIBLE);
+        stop.setEnabled(sharing || !saving);
         start.setText(retry?R.string.retry_setup:ready?R.string.request_share:phase.equals("login")?R.string.sign_in:R.string.prepare_share);
         if (sharing) {
             status.setText(getString(phase.equals("connected")?R.string.share_connected:R.string.share_waiting,
@@ -207,7 +313,7 @@ public final class ShareActivity extends ComponentActivity {
     @Override protected void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
     @Override protected void onDestroy() {
         SharingWindow.focusChanged(this,false);
-        field.getText().clear();
+        cancelPreparation();
         if (isFinishing() && !ScreenShareService.running && !ScreenShareService.hasPending())
             ShareEngine.work.execute(ShareEngine::stop);
         super.onDestroy();

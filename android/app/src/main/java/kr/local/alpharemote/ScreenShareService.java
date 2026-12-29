@@ -80,11 +80,11 @@ public final class ScreenShareService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         if (intent==null || "stop".equals(intent.getAction())) {stopSelf();return START_NOT_STICKY;}
         Intent consent=Build.VERSION.SDK_INT>=33 ? intent.getParcelableExtra("capture",Intent.class) : intent.getParcelableExtra("capture");
-        byte[] secret;
+        byte[] verifier;
         synchronized (ScreenShareService.class) {
             if (running) return START_NOT_STICKY;
             if (pending==null||consent==null){cancelPending();stopSelf();return START_NOT_STICKY;}
-            secret=pending;
+            verifier=pending;
             pending=null;
             RemoteTouch.clearPress();
             controlling=requestedTouch && RemoteTouch.available();
@@ -109,12 +109,12 @@ public final class ScreenShareService extends Service {
                     Point p=size();
                     ShareEngine.identity(DeviceLabels.local(this).getBytes(StandardCharsets.UTF_8),DeviceLabels.tablet(this));
                     ShareEngine.pairVPN(HostDiscovery.activeVPN(this));
-                    if (closing.get()||!ShareEngine.begin(secret,p.x,p.y,controlling)) {stopSelf();return;}
+                    if (closing.get()||!ShareEngine.beginVerified(verifier,p.x,p.y,controlling)) {stopSelf();return;}
                     resize(p.x,p.y);
                     main.post(check);
-                } finally {Arrays.fill(secret,(byte)0);}
+                } finally {Arrays.fill(verifier,(byte)0);}
             });
-        } catch (RuntimeException e) {Arrays.fill(secret,(byte)0);stopSelf();}
+        } catch (RuntimeException e) {Arrays.fill(verifier,(byte)0);stopSelf();}
         return START_NOT_STICKY;
     }
     @SuppressWarnings("deprecation")

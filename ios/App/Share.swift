@@ -74,6 +74,8 @@ final class Sharing:ObservableObject {
     @Published var phase="off"
     @Published var address=""
     @Published var info=""
+    @Published private(set) var saved=HostPassword.configured()
+    @Published private(set) var busy=false
     private var picker:AnyObject?
     private let legacy=VideoSender()
     private var timer:Timer?
@@ -117,11 +119,58 @@ final class Sharing:ObservableObject {
               url.scheme=="https", url.host=="login.tailscale.com" else{return}
         UIApplication.shared.open(url)
     }
-    func begin(_ raw:String){
-        guard phase=="ready", !pending else{return}
-        guard (8...1024).contains(raw.utf8.count) else{info="비밀번호는 8자 이상이어야 합니다.";return}
+    func configure(_ first:String,_ second:String) {
+        guard phase=="ready",!busy,!pending else{return}
+        guard first.count>=8,first.utf8.count<=1024,first.utf8.elementsEqual(second.utf8) else{
+            info="8자 이상으로 같은 비밀번호를 두 번 입력하세요."
+            return
+        }
+        info=""
+        busy=true
+        let value=Data(first.utf8)
+        work.async {
+            var bytes=value
+            let ok=HostPassword.save(&bytes)
+            DispatchQueue.main.async {
+                self.busy=false
+                self.saved=HostPassword.configured()
+                self.info=ok ? "" : "원격 비밀번호를 저장하지 못했습니다."
+            }
+        }
+    }
+    func forget() {
+        guard phase=="ready",!busy,!pending else{return}
+        if HostPassword.forget() { saved=false; info="" }
+        else {info="비밀번호를 삭제하지 못했습니다."}
+    }
+    func begin(_ raw:String?) {
+        guard phase=="ready",!pending,!busy else{return}
+        if let raw, raw.count<8 || raw.utf8.count>1024 {
+            info="비밀번호는 8자 이상이어야 합니다."
+            return
+        }
+        info=""
         pending=true
-        secret=Data(raw.utf8)
+        busy=true
+        let entry=raw.map { Data($0.utf8) }
+        work.async {
+            let credential:Data?
+            if var bytes=entry {credential=HostPassword.makeRecord(&bytes)}
+            else {credential=HostPassword.load()}
+            DispatchQueue.main.async {
+                self.busy=false
+                guard self.active,self.pending,self.phase=="ready" else{return}
+                guard let credential else {
+                    self.pending=false
+                    self.info="원격 비밀번호를 불러오지 못했습니다. 이 기기에서 다시 설정하세요."
+                    return
+                }
+                self.secret=credential
+                self.requestCapture()
+            }
+        }
+    }
+    private func requestCapture() {
         phase="confirm"
         #if canImport(ScreenCaptureKit)
         if #available(iOS 27.0,*) {
@@ -154,7 +203,7 @@ final class Sharing:ObservableObject {
         secret.removeAll()
         work.async {
             AlphaPairVPN(Discovery.vpnAddress())
-            let ok=data.withUnsafeMutableBytes {AlphaShare($0.baseAddress,Int32($0.count),w,h,0)}
+            let ok=data.withUnsafeMutableBytes {AlphaShareRecord($0.baseAddress,Int32($0.count),w,h,0)}
             data.resetBytes(in:0..<data.count)
             DispatchQueue.main.async {
                 self.pending=false
@@ -185,6 +234,44 @@ struct ShareScreen:View {
     @Environment(\.dismiss) var dismiss
     @StateObject private var host=Sharing()
     @State private var password=""
+    @State private var confirmation=""
+    @State private var temporary=false
+    @State private var editing=false
+    @State private var deleting=false
+    private func clearFields() {
+        password=""
+        confirmation=""
+    }
+    @ViewBuilder private var credentials:some View {
+        if host.busy {ProgressView("비밀번호 확인 중")}
+        else {
+            if !temporary && host.saved && !editing {
+                Text("원격 비밀번호 설정됨 · 접속하는 기기에서만 입력하세요.").font(.footnote)
+                Button("원격 비밀번호 변경"){clearFields();editing=true}
+                Button("원격 비밀번호 삭제",role:.destructive){deleting=true}
+                    .confirmationDialog("이 기기의 원격 비밀번호를 삭제할까요?",isPresented:$deleting) {
+                        Button("삭제",role:.destructive) {host.forget();clearFields()}
+                    }
+            } else {
+                SecureField(temporary ? "이번 공유 비밀번호 (8자 이상)" : "새 원격 비밀번호 (8자 이상)",text:$password)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if !temporary {
+                    SecureField("한 번 더 입력",text:$confirmation)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("원격 비밀번호 저장"){
+                        host.configure(password,confirmation)
+                        if host.busy {clearFields();editing=false}
+                    }
+                    if editing {Button("변경 취소"){clearFields();editing=false}}
+                }
+            }
+            Toggle("이번에만 임시 비밀번호 사용",isOn:$temporary)
+                .onChange(of:temporary){_,_ in clearFields();editing=false}
+            if temporary || (host.saved && !editing) {
+                Button("화면 공유 승인 요청"){host.begin(temporary ? password : nil);clearFields();temporary=false}
+            }
+        }
+    }
     private var setupMessage:String {
         switch host.phase {
         case "cert-limit": return "인증서 발급 횟수 제한에 도달했습니다. 반복해서 요청하지 말고 잠시 후 다시 준비하세요."
@@ -217,9 +304,7 @@ struct ShareScreen:View {
                     case "certifying":ProgressView("HTTPS 인증서 확인 중")
                     case "ready":
                         Text("HTTPS 인증서 확인 완료").font(.footnote)
-                        SecureField("이번 공유 비밀번호 (8자 이상)",text:$password)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("화면 공유 승인 요청"){host.begin(password);password=""}
+                        credentials
                     case "confirm":ProgressView("공유 승인 대기 중")
                     case "sharing","connected":
                         Text(host.phase=="connected" ? "화면을 보고 있는 기기가 있습니다." : "연결 대기 중")
@@ -229,11 +314,11 @@ struct ShareScreen:View {
                     if !host.info.isEmpty {Text(host.info).foregroundStyle(.orange)}
                 }
                 if host.phase != "off" {
-                    Button("공유 중지",role:.destructive){password="";host.stop()}
+                    Button("공유 중지",role:.destructive){clearFields();temporary=false;editing=false;host.stop()}
                 }
             }.navigationTitle("Alpha Remote").navigationBarTitleDisplayMode(.inline)
-            .toolbar{ToolbarItem(placement:.cancellationAction){Button("닫기"){password="";host.stop();dismiss()}}}
-            .onDisappear{password="";host.stop()}
+            .toolbar{ToolbarItem(placement:.cancellationAction){Button("닫기"){clearFields();temporary=false;editing=false;host.stop();dismiss()}}}
+            .onDisappear{clearFields();temporary=false;editing=false;host.stop()}
         }
     }
 }

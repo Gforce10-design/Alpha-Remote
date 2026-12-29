@@ -95,3 +95,17 @@ adb shell am instrument -w -e idleTest portrait kr.local.alpharemote.test/kr.loc
 ```
 
 계측 앱은 외부 앱이나 실제 화면이 포함되지 않는 단색 가상 디스플레이를 만듭니다. 영상 버퍼가 멈춘 것을 확인한 뒤 운영 앱의 프레임 갱신 코드를 사용해 매번 새 H.264 기준 프레임이 생성되는지 확인합니다. 종료 직전의 갱신 요청이 취소되는지도 검사합니다. 입력에서 인코더 출력까지 측정하며 인터넷 연결 시간은 포함하지 않습니다.
+
+## 고정 비밀번호와 화면 전송 시각
+
+사용자 계정과 원격 비밀번호를 설정한 적이 없는 전용 Android 에뮬레이터에서만 실행합니다. 임의의 시험 입력으로 보호된 로컬 저장소에 기록하고, 프로세스를 닫은 뒤 같은 기기에서 다시 읽습니다. 변경과 삭제, 손상된 데이터 거부도 검사합니다. 실제 화면 공유는 열지 않습니다.
+
+```sh
+adb shell am instrument -w -e hostPasswordTest save kr.local.alpharemote.test/kr.local.alpharemote.MobileTest
+adb shell am force-stop kr.local.alpharemote
+adb shell am instrument -w -e hostPasswordTest reopen kr.local.alpharemote.test/kr.local.alpharemote.MobileTest
+cd mobile/host
+go test -race ./...
+```
+
+모바일 호스트의 테스트에서는 비밀번호를 재설정하지 않아도 새 공유에 다시 로그인할 수 있는지, 이전 로그인은 거부되는지 확인합니다. H.264 시험은 루프백에서 프레임을 불규칙하게 보내고 수신 측 RTP 타임스탬프와 실제 전송 간격을 비교합니다.

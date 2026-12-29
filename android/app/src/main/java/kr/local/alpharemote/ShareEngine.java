@@ -14,7 +14,8 @@ final class ShareEngine {
     static native String link();
     static native void pairVPN(String ip);
     static native void identity(byte[] label, boolean tablet);
-    static native boolean begin(byte[] secret, int width, int height, boolean control);
+    static native byte[] verifier(byte[] password);
+    static native boolean beginVerified(byte[] verifier, int width, int height, boolean control);
     static native void frame(byte[] data, int width, int height, boolean key);
     static native boolean needsKeyframe();
     static native byte[] actions();

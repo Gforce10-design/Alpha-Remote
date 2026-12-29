@@ -326,15 +326,17 @@ export async function setViewerOffer(pc, display, fps, codec, preferHdr = false)
   return { hevcLevel: preferHdr ? (verifiedMain10Level ?? verifiedMainLevel) : verifiedMainLevel };
 }
 
-export function createJitterBufferController(pc, isActive) {
+export function createJitterBufferController(pc, isActive, mobileHost = false) {
   let videoReceiver = null;
   let targetMs = null;
   let timer = null;
+  let previous = null;
   const apply = (ms) => {
     if (!videoReceiver || targetMs === ms) return;
     targetMs = ms;
-    if ('playoutDelayHint' in videoReceiver) videoReceiver.playoutDelayHint = ms === null ? null : ms / 1000;
-    if ('jitterBufferTarget' in videoReceiver) videoReceiver.jitterBufferTarget = ms;
+    // WebView can expose only one of the two APIs, or reject an assignment.
+    try { if ('playoutDelayHint' in videoReceiver) videoReceiver.playoutDelayHint = ms === null ? null : ms / 1000; } catch {}
+    try { if ('jitterBufferTarget' in videoReceiver) videoReceiver.jitterBufferTarget = ms; } catch {}
   };
   const stop = () => {
     if (timer) {
@@ -347,14 +349,25 @@ export function createJitterBufferController(pc, isActive) {
     try {
       const report = await pc.getStats();
       if (!isActive()) return;
-      let pair = null;
+      let pair = null, inbound = null;
       for (const r of report.values()) {
-        if (r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) {
+        if (!pair && r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) {
           pair = r;
-          break;
         }
+        if (r.type === 'inbound-rtp' && (r.kind === 'video' || r.mediaType === 'video')) inbound = r;
       }
       const rttMs = Number.isFinite(pair?.currentRoundTripTime) ? pair.currentRoundTripTime * 1000 : null;
+      if (mobileHost) {
+        const jitter = Number.isFinite(inbound?.jitter) ? inbound.jitter * 1000 : 0;
+        const received = Math.max(0, (inbound?.packetsReceived || 0) - (previous?.packetsReceived || 0));
+        const lost = Math.max(0, (inbound?.packetsLost || 0) - (previous?.packetsLost || 0));
+        previous = inbound;
+        if (rttMs >= 160 || jitter >= 35 || (received + lost >= 30 && lost / (received + lost) > .02)) apply(50);
+        else if (rttMs >= 80 || jitter >= 14) apply(30);
+        else if (rttMs >= 20 || jitter >= 5) apply(12);
+        else if (rttMs !== null) apply(0);
+        return;
+      }
       if (rttMs !== null) {
         if (rttMs >= 80) apply(50);
         else if (rttMs >= 20) apply(30);
@@ -373,7 +386,12 @@ export function createJitterBufferController(pc, isActive) {
     }, delayMs);
   };
   return {
-    setReceiver(receiver) { videoReceiver = receiver || null; },
+    setReceiver(receiver) {
+      videoReceiver = receiver || null;
+      previous = null;
+      targetMs = null;
+      if (mobileHost) apply(0);
+    },
     start() { schedule(200, 0); },
     stop,
   };

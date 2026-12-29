@@ -50,12 +50,36 @@ JNIEXPORT void JNICALL METHOD(identity)(JNIEnv *env,jclass type,jbyteArray label
     (*env)->GetByteArrayRegion(env,label,0,size,bytes);
     if (!(*env)->ExceptionCheck(env)) AlphaIdentity(bytes,size,tablet?1:0);
 }
-JNIEXPORT jboolean JNICALL METHOD(begin)(JNIEnv *env,jclass type,jbyteArray value,jint width,jint height,jboolean control) {
+static void clear_private(void *data,size_t n) {
+    volatile unsigned char *p=data;
+    while (n--) *p++=0;
+}
+JNIEXPORT jbyteArray JNICALL METHOD(verifier)(JNIEnv *env,jclass type,jbyteArray value) {
+    if (!value) return NULL;
     jsize length=(*env)->GetArrayLength(env,value);
+    if (length<8 || length>1024) return NULL;
+    jbyte *bytes=(*env)->GetByteArrayElements(env,value,NULL);
+    if (!bytes) return NULL;
+    jbyte record[128]={0};
+    int count=AlphaPasswordRecord(bytes,length,record,sizeof record);
+    clear_private(bytes,(size_t)length);
+    (*env)->ReleaseByteArrayElements(env,value,bytes,0);
+    jbyteArray output=NULL;
+    if (count>0 && count<(int)sizeof record) {
+        output=(*env)->NewByteArray(env,count);
+        if (output) (*env)->SetByteArrayRegion(env,output,0,count,record);
+    }
+    clear_private(record,sizeof record);
+    return output;
+}
+JNIEXPORT jboolean JNICALL METHOD(beginVerified)(JNIEnv *env,jclass type,jbyteArray value,jint width,jint height,jboolean control) {
+    if (!value) return JNI_FALSE;
+    jsize length=(*env)->GetArrayLength(env,value);
+    if (length<=0 || length>=128) return JNI_FALSE;
     jbyte *bytes=(*env)->GetByteArrayElements(env,value,NULL);
     if (!bytes) return JNI_FALSE;
-    int ok=AlphaShare(bytes,length,width,height,control);
-    memset(bytes,0,(size_t)length);
+    int ok=AlphaShareRecord(bytes,length,width,height,control);
+    clear_private(bytes,(size_t)length);
     (*env)->ReleaseByteArrayElements(env,value,bytes,0);
     return ok?JNI_TRUE:JNI_FALSE;
 }

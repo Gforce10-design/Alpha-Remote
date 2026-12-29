@@ -296,6 +296,12 @@ func (h *host) platformName() string {
 }
 
 func newHost(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Certificate, platform string, identity deviceIdentity, password []byte, w, height int, control bool) (*host, error) {
+	record := passwordRecord(password)
+	defer clear(record)
+	return newHostFromRecord(network, state, certificate, platform, identity, record, w, height, control)
+}
+
+func newHostFromRecord(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Certificate, platform string, identity deviceIdentity, record []byte, w, height int, control bool) (*host, error) {
 	if state == nil || state.Self == nil || state.Self.UserID == 0 || w <= 0 || height <= 0 {
 		return nil, errors.New("not ready")
 	}
@@ -318,7 +324,7 @@ func newHost(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Cer
 		return nil, err
 	}
 	ownerID := state.Self.UserID
-	authentication := newAuth(password)
+	authentication := authFromRecord(record)
 	if authentication == nil {
 		return nil, errors.New("invalid password")
 	}

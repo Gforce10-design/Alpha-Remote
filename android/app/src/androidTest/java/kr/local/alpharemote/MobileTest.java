@@ -38,7 +38,7 @@ public final class MobileTest extends Instrumentation {
     private boolean reloadDisplay;
     private boolean syntheticVideo;
     private boolean sandboxTransport;
-    private String preview,idle;
+    private String preview,idle,hostPassword;
     private static native int testTransport(String testDir);
     private Display second;
     private String externalMetrics;
@@ -134,7 +134,7 @@ public final class MobileTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         sharingWindow = args != null && "yes".equals(args.getString("sharingWindow"));
-        if (args!=null) idle=args.getString("idleTest");
+        if (args!=null) {idle=args.getString("idleTest");hostPassword=args.getString("hostPasswordTest");}
         shareSetup = args != null && "yes".equals(args.getString("checkShareSetup"));
         shareForm = args != null && "yes".equals(args.getString("checkShareForm"));
         external = args != null && "yes".equals(args.getString("secondaryDisplay"));
@@ -168,7 +168,9 @@ public final class MobileTest extends Instrumentation {
                 throw new IllegalArgumentException("unknown callback probe");
             if (realTime && reloadDisplay)
                 throw new IllegalArgumentException("run fiveMinutes and reloadDisplay separately");
-            if (idle!=null) {
+            if (hostPassword!=null) {
+                result.putString("mobile",HostPasswordFixture.run(this,hostPassword));
+            } else if (idle!=null) {
                 result.putString("mobile",IdleVideoFixture.run(this,idle));
             } else if (sharingWindow) {
                 SharingWindowFixture.run(this);

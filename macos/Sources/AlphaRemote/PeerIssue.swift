@@ -80,7 +80,7 @@ extension PeerIssue {
             next = ko ? "두 기기에서 Tailscale 계정과 MagicDNS, HTTPS 설정을 확인하세요. 인증서 오류가 계속되면 연결하지 마세요." : "Check the Tailscale account, MagicDNS and HTTPS. Do not proceed with a certificate warning."
         case .password,.notReady,.unreachable,.ended,.timedOut,.noInput:
             switch platform {
-            case "android": next = ko ? "상대 기기에서 Alpha Remote → 이 기기 화면 공유 → 공유 준비를 선택하세요. 임시 비밀번호를 정하고, 필요한 경우 터치 제어를 허용한 뒤 화면 공유를 승인하세요." : "On Android, open Alpha Remote → Share this screen, set a temporary password, optionally allow touch, then approve sharing."
+            case "android": next = ko ? "상대 기기에서 Alpha Remote → 이 기기 화면 공유 → 공유 준비를 선택하세요. 원격 비밀번호를 처음 한 번 정하고, 필요한 경우 터치 제어를 허용한 뒤 화면 공유를 승인하세요." : "On Android, open Alpha Remote → Share this screen, set a host password once, optionally allow touch, then approve sharing."
             case "ios": next = ko ? "상대 iPhone 또는 iPad에서 화면 공유를 시작하세요. 화면 보기만 지원합니다." : "Start sharing on the iPhone or iPad. View only."
             case "macos": next = ko ? "상대 Mac에서 Alpha Remote를 열고 화면 기록과 손쉬운 사용, 원격 비밀번호를 설정하세요." : "Open Alpha Remote on the Mac, allow Screen Recording and Accessibility and set a remote password."
             case "linux": next = ko ? "상대 PC의 바탕화면에서 Alpha Remote → 공유 시작 → 비밀번호 설정을 선택하세요." : "Open Alpha Remote in the Linux desktop session, start sharing and set the password."

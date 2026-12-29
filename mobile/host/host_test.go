@@ -84,10 +84,19 @@ func TestH264AndInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	received := make(chan bool, 1)
+	received := make(chan uint32, 8)
 	client.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
-		_, _, e := track.ReadRTP()
-		received <- e == nil && strings.EqualFold(track.Codec().MimeType, "video/H264")
+		defer close(received)
+		if !strings.EqualFold(track.Codec().MimeType, "video/H264") {
+			return
+		}
+		for i := 0; i < 8; i++ {
+			packet, _, e := track.ReadRTP()
+			if e != nil {
+				return
+			}
+			received <- packet.Timestamp
+		}
 	})
 	input, err := client.CreateDataChannel("input", nil)
 	if err != nil {
@@ -121,17 +130,37 @@ func TestH264AndInput(t *testing.T) {
 		t.Fatal("no data channel", client.ConnectionState())
 	}
 	// A synthetic Annex-B keyframe. No screen capture in this test.
-	for i := 0; i < 8; i++ {
-		h.sendVideo([]byte{0, 0, 0, 1, 0x65, 0x88, 0x80, 0x13, 0x02}, true)
-		time.Sleep(20 * time.Millisecond)
-	}
-	select {
-	case ok := <-received:
-		if !ok {
-			t.Fatal("video format")
+	// The image pauses before the fourth frame. Its timestamp, rather
+	// than the fifth frame's, must carry the idle interval.
+	var sent [8]time.Time
+	for i := range sent {
+		if i == 3 {
+			time.Sleep(125 * time.Millisecond)
+		} else {
+			time.Sleep(17 * time.Millisecond)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("no inbound video")
+		sent[i] = time.Now()
+		h.sendVideo([]byte{0, 0, 0, 1, 0x65, 0x88, 0x80, 0x13, 0x02}, true)
+	}
+	var previous uint32
+	for i := range sent {
+		select {
+		case stamp, ok := <-received:
+			if !ok {
+				t.Fatal("expected H.264 data")
+			}
+			if i > 0 {
+				want := sent[i].Sub(sent[i-1])
+				got := time.Duration(stamp-previous) * time.Second / 90000
+				t.Logf("frame %d interval actual=%dms RTP=%dms", i, want.Milliseconds(), got.Milliseconds())
+				if diff := got - want; diff > 15*time.Millisecond || diff < -15*time.Millisecond {
+					t.Errorf("timestamp mismatch at frame %d", i)
+				}
+			}
+			previous = stamp
+		case <-time.After(2 * time.Second):
+			t.Fatal("no inbound video")
+		}
 	}
 	for _, tag := range []byte{2, 3} {
 		click := make([]byte, 11)

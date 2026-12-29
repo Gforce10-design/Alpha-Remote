@@ -6,19 +6,21 @@ import (
 	"errors"
 	"math"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
+	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
 )
 
 type mobileSession struct {
 	pc        *webrtc.PeerConnection
-	track     *webrtc.TrackLocalStaticSample
+	track     *webrtc.TrackLocalStaticRTP
 	id        string
 	grant     uint64
 	peer      string
@@ -27,7 +29,9 @@ type mobileSession struct {
 	ended     atomic.Bool
 	created   time.Time
 	frames    atomic.Uint64
-	lastNanos atomic.Int64
+	videoMu   sync.Mutex
+	clock     frameClock
+	packets   rtp.Packetizer
 }
 
 // These are normalized UI actions, not key codes for a privileged input device.
@@ -142,12 +146,13 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 			pc.Close()
 		}
 	}()
-	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000,
+	track, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000,
 		SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"}, "screen", "alpha")
 	if err != nil {
 		return "", "", err
 	}
 	s := &mobileSession{pc: pc, id: randomID(), grant: id, peer: peer, track: track, created: time.Now()}
+	s.packets = rtp.NewPacketizerWithOptions(1200, &codecs.H264Payloader{}, rtp.NewRandomSequencer(), 90000)
 	s.keyframe.Store(true)
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		s.connected.Store(state == webrtc.PeerConnectionStateConnected)
@@ -166,8 +171,7 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 			if !s.connected.Load() || !h.owns(s) {
 				return
 			}
-			if m.IsString && (string(m.Data) == "video-ready" || string(m.Data) == "request-keyframe") {
-				s.keyframe.Store(true)
+			if m.IsString && s.videoFeedback(string(m.Data)) {
 				return
 			}
 			if !h.control {
@@ -230,20 +234,71 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 	return pc.LocalDescription().SDP, s.id, nil
 }
 
+// Packetize increments the clock *after* emitting a frame. A captured
+// desktop has a variable cadence. Advance by the elapsed interval before
+// packetizing so a pause is not charged to the frame following a tap.
+type frameClock struct {
+	origin time.Time
+	ticks  uint64
+}
+
+func (c *frameClock) advance(now time.Time) uint32 {
+	if c.origin.IsZero() {
+		c.origin = now
+		return 0
+	}
+	us := now.Sub(c.origin).Microseconds()
+	var next uint64
+	if us > 0 {
+		next = uint64(us) * 9 / 100
+	}
+	if next <= c.ticks {
+		next = c.ticks + 1
+	}
+	dt := next - c.ticks
+	c.ticks = next
+	return uint32(dt)
+}
+
+func (s *mobileSession) videoFeedback(message string) bool {
+	switch message {
+	case "video-ready":
+		// This confirms a successful decode. Do not block subsequent
+		// deltas on another keyframe, or clear an independent loss report.
+		return true
+	case "request-keyframe":
+		s.keyframe.Store(true)
+		return true
+	}
+	return false
+}
+
 func (h *host) sendVideo(frame []byte, keyframe bool) {
 	s := h.current()
-	if s == nil || !s.connected.Load() || !h.owns(s) || (s.keyframe.Load() && !keyframe) {
+	if s == nil || len(frame) == 0 {
+		return
+	}
+	s.videoMu.Lock()
+	defer s.videoMu.Unlock()
+	if !s.connected.Load() || !h.owns(s) || (s.keyframe.Load() && !keyframe) {
 		return
 	}
 	if keyframe {
 		s.keyframe.Store(false)
 	}
-	now := time.Now().UnixNano()
-	dt := time.Duration(now - s.lastNanos.Swap(now))
-	if dt < time.Millisecond || dt > 250*time.Millisecond {
-		dt = time.Second / 30
+	s.packets.SkipSamples(s.clock.advance(time.Now()))
+	packets := s.packets.Packetize(frame, 0)
+	if len(packets) == 0 {
+		if keyframe {
+			s.keyframe.Store(true)
+		}
+		return
 	}
-	if s.track.WriteSample(media.Sample{Data: frame, Duration: dt}) == nil {
-		s.frames.Add(1)
+	for _, p := range packets {
+		if err := s.track.WriteRTP(p); err != nil {
+			s.keyframe.Store(true)
+			return
+		}
 	}
+	s.frames.Add(1)
 }

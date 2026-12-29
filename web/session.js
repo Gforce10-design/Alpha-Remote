@@ -531,7 +531,7 @@ export function initSession({
           }
         });
       };
-      const jb = createJitterBufferController(pc, () => current === session);
+      const jb = createJitterBufferController(pc, () => current === session, getHost()?.platform === 'android');
       session.stopJb = jb.stop;
       pc.ontrack = ({ track, receiver }) => {
         if (current !== session) return;

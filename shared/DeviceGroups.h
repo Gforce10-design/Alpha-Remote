@@ -83,8 +83,8 @@ static inline const char *alpha_setup_help(alpha_device_issue issue,const char *
                 "On the Mac, check Screen Recording and Accessibility in Privacy & Security, then reopen Alpha Remote.";
         case AR_PASSWORD: case AR_UNREACHABLE: case AR_NOT_READY: case AR_TIMEOUT: case AR_ENDED: case AR_NO_INPUT:
             if (alpha_os_equal(os,"android")) return ko ?
-                "상대 기기에서 Alpha Remote → 이 기기 화면 공유 → 공유 준비를 선택하세요. 비밀번호를 지정하고 필요한 경우 터치 제어를 허용한 뒤 화면 공유를 승인하세요." :
-                "On Android, choose Share this screen, set a password, optionally allow touch and approve sharing.";
+                "상대 기기에서 Alpha Remote → 이 기기 화면 공유 → 공유 준비를 선택하세요. 원격 비밀번호를 처음 한 번 정하고 필요한 경우 터치 제어를 허용한 뒤 화면 공유를 승인하세요." :
+                "On Android, choose Share this screen, set a host password once, optionally allow touch and approve sharing.";
             if (alpha_os_equal(os,"ios")) return ko ? "상대 iPhone 또는 iPad에서 화면 공유를 시작하세요. 화면 보기만 지원합니다." :
                 "Start screen sharing on the iPhone or iPad. View only.";
             if (alpha_os_equal(os,"linux")) return ko ? "상대 PC에서 Alpha Remote → 공유 시작 → 비밀번호 설정을 선택하세요." :

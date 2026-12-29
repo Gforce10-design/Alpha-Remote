@@ -8,6 +8,7 @@ package main
 */
 import "C"
 import (
+	"bytes"
 	"net/http"
 	"strconv"
 	"sync"
@@ -19,20 +20,44 @@ type authentication struct {
 	p  *C.tr_auth
 }
 
-func newAuth(password []byte) *authentication {
+func passwordRecord(password []byte) []byte {
 	if len(password) < 8 || len(password) > 1024 {
 		return nil
 	}
-	var verifier [C.TR_AUTH_RECORD_CAP]C.char
-	if !C.tr_password_hash((*C.char)(unsafe.Pointer(&password[0])), C.size_t(len(password)), &verifier[0]) {
+	var record [C.TR_AUTH_RECORD_CAP]C.char
+	defer clear(record[:])
+	if !C.tr_password_hash((*C.char)(unsafe.Pointer(&password[0])), C.size_t(len(password)), &record[0]) {
 		return nil
 	}
-	a := C.tr_auth_create(&verifier[0])
-	if a == nil {
-		return nil
-	}
-	return &authentication{p: a}
+	return C.GoBytes(unsafe.Pointer(&record[0]), C.int(C.strlen(&record[0])))
 }
+
+// Only a trusted native host setting can enter this path. The HTTP sign-in
+// handler always verifies a password, never accepts a persisted record.
+func authFromRecord(record []byte) *authentication {
+	if len(record) == 0 || len(record) >= C.TR_AUTH_RECORD_CAP || bytes.IndexByte(record, 0) >= 0 {
+		return nil
+	}
+	var c [C.TR_AUTH_RECORD_CAP]C.char
+	defer clear(c[:])
+	copy(unsafe.Slice((*byte)(unsafe.Pointer(&c[0])), len(c)), record)
+	if !C.tr_password_record_valid(&c[0]) {
+		return nil
+	}
+	p := C.tr_auth_create(&c[0])
+	if p == nil {
+		return nil
+	}
+	return &authentication{p: p}
+}
+func newAuth(password []byte) *authentication {
+	record := passwordRecord(password)
+	defer clear(record)
+	return authFromRecord(record)
+}
+
+const maxRecordSize = int(C.TR_AUTH_RECORD_CAP)
+
 func (a *authentication) finish() { a.mu.Lock(); defer a.mu.Unlock(); C.tr_auth_free(a.p); a.p = nil }
 func (a *authentication) valid(id uint64) bool {
 	a.mu.RLock()

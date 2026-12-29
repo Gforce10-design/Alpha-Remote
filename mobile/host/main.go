@@ -201,20 +201,50 @@ func AlphaIdentity(data unsafe.Pointer, length, tablet C.int) {
 	}
 }
 
-//export AlphaShare
-func AlphaShare(data unsafe.Pointer, length, w, h, control C.int) C.int {
-	d := currentInstance()
-	if d == nil || data == nil || length < 8 || length > 1024 {
+//export AlphaPasswordRecord
+func AlphaPasswordRecord(value unsafe.Pointer, length C.int, out unsafe.Pointer, capacity C.int) C.int {
+	if value == nil || out == nil || length < 8 || length > 1024 || int(capacity) < maxRecordSize {
 		return 0
 	}
-	secret := C.GoBytes(data, length)
-	defer clear(secret)
+	record := passwordRecord(unsafe.Slice((*byte)(value), int(length)))
+	defer clear(record)
+	if len(record) == 0 {
+		return 0
+	}
+	copy(unsafe.Slice((*byte)(out), int(capacity)), record)
+	return C.int(len(record))
+}
+
+//export AlphaShare
+func AlphaShare(data unsafe.Pointer, length, w, h, control C.int) C.int {
+	if data == nil || length < 8 || length > 1024 {
+		return 0
+	}
+	record := passwordRecord(unsafe.Slice((*byte)(data), int(length)))
+	defer clear(record)
+	return startVerifiedShare(record, w, h, control)
+}
+
+//export AlphaShareRecord
+func AlphaShareRecord(data unsafe.Pointer, length, w, h, control C.int) C.int {
+	if data == nil || length <= 0 || int(length) >= maxRecordSize {
+		return 0
+	}
+	record := C.GoBytes(data, length)
+	defer clear(record)
+	return startVerifiedShare(record, w, h, control)
+}
+func startVerifiedShare(record []byte, w, h, control C.int) C.int {
+	d := currentInstance()
+	if d == nil || len(record) == 0 {
+		return 0
+	}
 	d.Lock()
 	defer d.Unlock()
 	if d.phase != "ready" || d.share != nil {
 		return 0
 	}
-	share, err := newHost(d.net, d.state, d.certificate, d.platform, d.identity, secret, int(w), int(h), control != 0)
+	share, err := newHostFromRecord(d.net, d.state, d.certificate, d.platform, d.identity, record, int(w), int(h), control != 0)
 	if err != nil {
 		return 0
 	}

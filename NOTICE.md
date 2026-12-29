@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.4.0 for Android and iOS, 29 December 2026
+
+Mobile hosts can keep a device-local password verifier using Android Keystore or the iOS Keychain. Viewer sessions and temporary passwords remain transient. The mobile sender timestamps each H.264 access unit at emission and distinguishes video acknowledgement from refresh requests. Android-host playback adapts its queue to current network conditions.
+
 ## Alpha Remote 1.3.11 for Android, 29 December 2026
 
 The Android host keeps the current eligible window through repeated focus events and rejects stale presses on actual window changes. Only window-state notifications are requested. Protected screens remain blocked and no window contents are read.
