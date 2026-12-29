@@ -17,6 +17,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/pion/webrtc/v4"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
 )
@@ -322,4 +323,37 @@ func stopNode() {
 	d.link = ""
 	d.Unlock()
 	_ = d.net.Close()
+}
+
+// Only enumerated status messages go to the current authenticated input
+// channel. No foreground package name, window details or gesture data.
+//
+//export AlphaInputNotice
+func AlphaInputNotice(reason C.int) {
+	sharedHost().notifyTouch(int(reason))
+}
+
+func (h *host) notifyTouch(reason int) {
+	if h == nil || !h.control {
+		return
+	}
+	s := h.current()
+	if s == nil || !s.connected.Load() || !h.owns(s) {
+		return
+	}
+	var msg string
+	switch reason {
+	case 1:
+		msg = "alpha-touch-blocked"
+	case 2:
+		msg = "alpha-share-front"
+	case 3:
+		msg = "alpha-drag-interrupted"
+	default:
+		return
+	}
+	channel := s.controlChannel.Load()
+	if channel != nil && channel.ReadyState() == webrtc.DataChannelStateOpen && channel.BufferedAmount() < 4096 {
+		_ = channel.SendText(msg)
+	}
 }

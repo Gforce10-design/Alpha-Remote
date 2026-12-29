@@ -1,6 +1,7 @@
 package kr.local.alpharemote;
 
 import android.app.ActivityOptions;
+import android.accessibilityservice.GestureDescription;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.graphics.Point;
@@ -18,6 +19,19 @@ import org.json.JSONObject;
  * No projection, accessibility grant, account, real gesture, or remote connection. */
 final class SharingWindowFixture {
     private SharingWindowFixture() {}
+    private static void checkContinuations() {
+        GestureDescription.StrokeDescription previous=null;
+        for (var step:new DragStream.Step[]{
+                new DragStream.Step(120,205,140,230,18,true,false),
+                new DragStream.Step(140,230,300,420,18,false,false),
+                new DragStream.Step(300,420,300,420,12,false,true),
+                new DragStream.Step(80,150,80,150,55,true,true)}) {
+            previous=RemoteTouch.stroke(step,previous);
+            var gesture=new GestureDescription.Builder().addStroke(previous).build();
+            if (gesture.getStrokeCount()!=1 || previous.willContinue()==step.last() ||
+                    previous.getDuration()!=step.duration()) throw new AssertionError("invalid drag segment");
+        }
+    }
     private static void tap(Instrumentation test,RemoteTouch receiver,Method method,Point screen,
                             int x,int y,boolean touch) throws Exception {
         var failure=new java.util.concurrent.atomic.AtomicReference<Throwable>();
@@ -41,6 +55,7 @@ final class SharingWindowFixture {
         if (!"ranchu".equals(Build.HARDWARE) || ScreenShareService.running ||
                 ScreenShareService.controlling || !"off".equals(ShareEngine.phase()))
             throw new AssertionError("use a fresh emulator without sharing");
+        checkContinuations();
         var context=test.getTargetContext();
         var options=ActivityOptions.makeBasic().setLaunchBounds(new Rect(1010,140,2280,1400));
         var launch=new Intent(context,ShareActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

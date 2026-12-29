@@ -117,6 +117,45 @@ try {
   assert.equal(await page.locator('body.read-only').count(), control ? 0 : 1);
   if (desktop) await page.mouse.click(591,407);
   else await page.touchscreen.tap(591, 407);
+  assert.equal(await page.locator('#aimToggle').isVisible(), control && !desktop);
+  if (control && !desktop) {
+    stage = 'restricted input notice';
+    await page.locator('#touchHome').tap();
+    await page.locator('#touchNotice').waitFor({ state: 'hidden' });
+    const touch = (type, x, y) => page.evaluate(([type, x, y]) => {
+      const ev = new Event(type, { bubbles:true, cancelable:true });
+      const pt = [{ clientX:x, clientY:y }];
+      Object.defineProperties(ev, {
+        targetTouches:{ value:type==='touchend' ? [] : pt }, changedTouches:{ value:pt },
+      });
+      document.querySelector('#stage').dispatchEvent(ev);
+    }, [type,x,y]);
+    const aim = async () => {
+      await page.locator('#aimToggle').tap();
+      await page.touchscreen.tap(305,231);
+      await page.locator('#aimClick').waitFor();
+      assert.equal(await page.locator('#aimLens').isVisible(),true);
+    };
+    stage = 'precision tap';
+    await aim();
+    await page.locator('#aimClick').tap();
+    for (let i=0; i<2; i++) {
+      stage = i ? 'continuous drag' : 'interrupted drag';
+      await aim();
+      await touch('touchstart',630,510);
+      await touch('touchmove',678,538);
+      if (!i) {
+        // This arrives via the authenticated input channel before release.
+        await page.locator('#touchNotice').waitFor();
+        await page.locator('#touchNoticeClose').tap();
+      } else {
+        await touch('touchmove',719,550);
+      }
+      await touch('touchend',719,550);
+      await page.locator('#aimLens').waitFor({ state:'hidden' });
+    }
+  }
+  stage = 'home shortcut';
   if (control) {
     if (desktop) {
       await page.locator('#revealBar.visible').click();

@@ -2,6 +2,12 @@
 
 이 저장소의 `web/`이 Android 앱과 Mac 호스트용 브라우저 뷰어의 공통 소스입니다. `android/app`에서 생성하는 APK에는 이 뷰어가 정적 리소스로 들어갑니다. `/api/` 요청과 WebRTC 통신은 선택한 호스트와 직접 이뤄집니다. 원격 비밀번호 처리와 영상 송신 코드는 기존 CokacRemote의 것을 사용합니다.
 
+## Android 창 조작 회귀 시험
+
+로컬 빌드 후 `node --test tests/*.test.mjs`와 Android 단위 시험에서 조준과 놓기, 빠른 연속 탭, 입력 취소를 확인합니다. Android 에뮬레이터의 `sharingWindow` 시험은 Android 연속 제스처 생성까지 검사합니다. 접근성 권한은 켜지 않습니다.
+
+Node와 Playwright가 준비된 환경에서 `cd mobile/host` 후 `ALPHA_BROWSER_TEST=1 go test -race -count=1 -run '^TestMobileViewer$' .`을 실행합니다. 자체 합성 영상으로 첫 이동이 손을 떼기 전에 도착하는지, 제한 안내와 홈 동작이 왕복하는지, 보기 전용 화면에는 조작 도구가 없는지 검사합니다. 실기기에서는 두 기기의 역할을 바꿔 창 이동, 크기 조절, 연속 탭, 보호된 창에서 홈으로 돌아오기를 따로 확인합니다.
+
 ## 로컬 빌드
 
 macOS에서 Xcode, Python 3, CMake, JDK 17, Go 1.27.4, Android SDK 36, NDK 28.2.13676358을 준비합니다. 새 파일은 Git에 추가한 후 빌드하세요. `scripts/source-archive.py`가 Git이 추적하는 파일 목록을 사용해 현재 작업본을 묶습니다. 압축 파일로 받은 소스에서는 `SOURCE-FILES.txt`를 사용합니다. 배포용 소스에 민감한 파일을 추가하지 마세요.

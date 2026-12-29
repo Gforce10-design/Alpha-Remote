@@ -667,6 +667,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     closeSoftKeyboard,
     isSoftKeyboardOpen,
   } = installTouchInput({
+    getHost,
     stage,
     zoom,
     touchViewer,

@@ -116,6 +116,9 @@ func TestMobileViewer(t *testing.T) {
 			defer ticker.Stop()
 			go h.watchdog()
 			down, up, home := false, false, false
+			dragTest := control && os.Getenv("ALPHA_DESKTOP") != "1" && os.Getenv("ALPHA_MAC_TEST_RUNNER") == ""
+			held, moved := false, false
+			releases, drags, homes := 0, 0, 0
 			index := 0
 			for {
 				select {
@@ -137,6 +140,37 @@ func TestMobileViewer(t *testing.T) {
 						t.Fatal("unexpected input")
 					}
 					for _, event := range events {
+						if dragTest {
+							switch event.Kind {
+							case "down":
+								if held {
+									t.Fatal("duplicate press")
+								}
+								held, moved = true, false
+							case "move":
+								if held && !moved {
+									moved = true
+									drags++
+									if drags == 1 {
+										// The page waits for this message with its finger still down.
+										h.notifyTouch(3)
+									}
+								}
+							case "up":
+								if !held {
+									t.Fatal("extra release")
+								}
+								held = false
+								releases++
+								if releases == 1 {
+									h.notifyTouch(1)
+								}
+							case "key":
+								if event.Key == "Home" {
+									homes++
+								}
+							}
+						}
 						down = down || event.Kind == "down"
 						up = up || event.Kind == "up"
 						home = home || (event.Kind == "key" && event.Key == "Home")
@@ -148,6 +182,9 @@ func TestMobileViewer(t *testing.T) {
 					}
 					if control && !(down && up && home) {
 						t.Fatalf("tap and home: down=%t up=%t home=%t", down, up, home)
+					}
+					if dragTest && (held || releases != 4 || drags != 2 || homes != 2) {
+						t.Fatalf("precision input: held=%t releases=%d drags=%d home=%d", held, releases, drags, homes)
 					}
 					if h.current() != nil {
 						t.Fatal("logout did not release viewer")

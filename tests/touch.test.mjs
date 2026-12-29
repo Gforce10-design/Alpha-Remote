@@ -189,12 +189,13 @@ function createTouchHarness({
     releaseLatchedCodes() {},
   });
 
-  function dispatchTouch(type, coords) {
+  function dispatchTouch(type, coords, changed = coords) {
     const targetTouches = coords.map(([clientX, clientY], idx) => ({ identifier: idx + 1, clientX, clientY }));
     let prevented = false;
     emit(stageListeners, type, {
       type,
       targetTouches,
+      changedTouches: changed.map(([clientX, clientY]) => ({clientX, clientY})),
       preventDefault() { prevented = true; },
     });
     return { prevented };
@@ -382,6 +383,21 @@ test('direct mode tap and drag emit expected pointer transitions', () => {
     h.pointerEvents.map((e) => [e.action, e.button]),
     [['down', 0], ['move', 0], ['up', 0]],
   );
+});
+
+test('direct drag uses the final contact even if the last move was coalesced', () => {
+  const h = createTouchHarness({initialMode:'direct'});
+  const f = h.zoom.frame;
+  const y = f.top + f.height / 2;
+  h.dispatchTouch('touchstart', [[100,y]]);
+  h.dispatchTouch('touchmove', [[120,y]]);
+  h.dispatchTouch('touchend', [], [[200,y]]);
+  assert.equal(h.pointerEvents.at(-1).action,'up');
+  assert.equal(h.pointerEvents.at(-1).pos.x,.5);
+  h.pointerEvents.length=0;
+  h.dispatchTouch('touchstart', [[100,y]]);
+  h.dispatchTouch('touchend', [], [[100,y]]);
+  assert.deepEqual(h.pointerEvents.map(e=>e.action),['down','up']);
 });
 
 test('two-finger tap emits right click (button = 2)', () => {

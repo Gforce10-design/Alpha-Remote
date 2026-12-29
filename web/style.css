@@ -2243,3 +2243,53 @@ body.external-pointer #remoteKeysButton.floatingKeys:hover { opacity: 1; }
 
 body.read-only :is(#remoteKeysButton, #mouseButton, #mouseDock, #dockKeyboard, #touchCursor),
 body.phone-target #dockKeyboard { display:none !important; }
+
+/* One-handed targeting, confined to Android hosts with interactive sharing. */
+#windowTools, #aimMarker, #aimHint, #aimLens, #touchNotice { display:none; }
+body.touch-mode.phone-target:not(.read-only) #viewer:has(#connection[hidden]) #windowTools {
+  display:flex; align-items:center; gap:7px; position:fixed; z-index:4;
+  bottom:calc(max(12px, env(safe-area-inset-bottom)) + 16px);
+  left:calc(50% - 24px);
+}
+body.touch-mode.phone-target:not(.read-only) #viewer:has(#connection[hidden]):has(#mouseDock:not(.dock-hidden)) #windowTools {
+  left:auto; right:max(10px,env(safe-area-inset-right)); bottom:calc(max(12px, env(safe-area-inset-bottom)) + 88px);
+}
+#viewer #windowTools button, #viewer #touchNotice button {
+  border-radius:25px; border:1px solid #93bce88a; color:#e8f5ff; min-height:46px;
+  min-width:48px; background:rgba(17,34,55,.94); font:600 14px/1.15 system-ui,sans-serif;
+  box-shadow:0 3px 12px #0004; touch-action:manipulation; padding:0 14px; white-space:nowrap;
+}
+#viewer #windowTools #aimToggle[aria-pressed=true] {background:#1b4255;color:#95f8df;border-color:#72d9c7;}
+#viewer #windowTools #aimClick:not([hidden]) {background:#70ebcd;color:#081720;display:block;}
+#viewer #windowTools [hidden] {display:none!important;}
+body.window-aiming #viewer :is(#touchCursor,#mouseDock,#remoteKeysButton) {display:none!important;}
+body.window-aiming.touch-mode.phone-target:not(.read-only) #viewer:has(#connection[hidden]) #windowTools {
+  left:50%;right:auto;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 8px);
+}
+#viewer #aimLens:not([hidden]),#viewer #aimHint:not([hidden]),#viewer #aimMarker:not([hidden]) {
+  display:block;position:fixed;pointer-events:none;z-index:6;
+}
+#viewer #aimLens:not([hidden]) {
+  width:min(144px,40vw,36vh);height:auto;aspect-ratio:1.5;border-radius:16px;
+  box-shadow:0 5px 18px #0008; border:2px solid #74ebd1;background:#08121e;
+}
+#viewer #aimMarker:not([hidden]) {
+  transform:translate(-50%,-50%);width:22px;height:22px;border:2px solid #69ffe1;
+  border-radius:50%; box-shadow:0 0 0 1px #081523,inset 0 0 0 1px #081523;
+}
+#aimMarker::after,#aimMarker::before {
+  content:'';position:absolute;top:50%;left:50%;width:32px;height:2px;background:#69ffe1;
+  box-shadow:0 0 1px 1px #041218aa;transform:translate(-50%,-50%);
+}
+#aimMarker::after {transform:translate(-50%,-50%) rotate(90deg);}
+#viewer #aimHint:not([hidden]),#viewer #touchNotice:not([hidden]) {
+  position:fixed;left:50%;transform:translateX(-50%);top:max(8px,env(safe-area-inset-top));
+  width:max-content;max-width:calc(100vw - 22px);padding:10px 16px;border:1px solid #75bcdd80;
+  background:#0c2034f0;color:#e9f6ff;box-shadow:0 4px 14px #0004;border-radius:18px;
+  font:600 14px/1.4 system-ui,sans-serif;text-align:center;word-break:keep-all;
+}
+#viewer #touchNotice:not([hidden]) {display:flex;z-index:8;align-items:center;gap:8px;text-align:left;}
+#viewer #touchNotice #touchNoticeClose {min-width:36px;font-size:20px;padding:0;}
+#viewer #touchNotice #touchHome {background:#78ebd2;color:#0d1724;}
+#viewer:has(#remoteKeys[open],#panel[open],#connection:not([hidden])) :is(#windowTools,#touchNotice,#aimHint,#aimMarker,#aimLens),
+body.external-pointer #viewer #windowTools {display:none!important;}

@@ -19,21 +19,22 @@ import (
 )
 
 type mobileSession struct {
-	pc           *webrtc.PeerConnection
-	track        *webrtc.TrackLocalStaticRTP
-	id           string
-	grant        uint64
-	peer         string
-	connected    atomic.Bool
-	keyframe     atomic.Bool
-	ended        atomic.Bool
-	created      time.Time
-	frames       atomic.Uint64
-	videoMu      sync.Mutex
-	clock        frameClock
-	packets      rtp.Packetizer
-	playoutID    uint8
-	playoutBound atomic.Uint32
+	controlChannel atomic.Pointer[webrtc.DataChannel]
+	pc             *webrtc.PeerConnection
+	track          *webrtc.TrackLocalStaticRTP
+	id             string
+	grant          uint64
+	peer           string
+	connected      atomic.Bool
+	keyframe       atomic.Bool
+	ended          atomic.Bool
+	created        time.Time
+	frames         atomic.Uint64
+	videoMu        sync.Mutex
+	clock          frameClock
+	packets        rtp.Packetizer
+	playoutID      uint8
+	playoutBound   atomic.Uint32
 }
 
 // These are normalized UI actions, not key codes for a privileged input device.
@@ -164,6 +165,8 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 		s.connected.Store(state == webrtc.PeerConnectionStateConnected)
 		if state == webrtc.PeerConnectionStateConnected {
 			s.keyframe.Store(true)
+		} else if state != webrtc.PeerConnectionStateConnecting && state != webrtc.PeerConnectionStateNew {
+			h.cancelInput(s)
 		}
 		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
 			s.ended.Store(true)
@@ -172,6 +175,14 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 	pc.OnDataChannel(func(channel *webrtc.DataChannel) {
 		if channel.Label() != "input" && channel.Label() != "mouse" {
 			return
+		}
+		if channel.Label() == "input" {
+			s.controlChannel.Store(channel)
+			channel.OnClose(func() {
+				if s.controlChannel.CompareAndSwap(channel, nil) {
+					h.cancelInput(s)
+				}
+			})
 		}
 		channel.OnMessage(func(m webrtc.DataChannelMessage) {
 			if !s.connected.Load() || !h.owns(s) {
@@ -235,6 +246,9 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 	}
 	h.viewer = s
 	h.pending = nil
+	if old != nil && h.control {
+		h.pending = []action{{Kind: "cancel"}}
+	}
 	h.mu.Unlock()
 	if old != nil {
 		old.pc.Close()

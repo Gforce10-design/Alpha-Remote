@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.5.0 for Android, 29 December 2026
+
+Interactive Android sharing uses continued accessibility strokes for live dragging. The touch viewer includes local magnification, a precise tap action and notices for restricted or interrupted input. These changes use the existing per-session control consent and do not request window contents.
+
 ## Alpha Remote 1.4.1 for Android and iOS, 29 December 2026
 
 Mobile hosts send the negotiated RTP playout-delay extension, adapting the maximum delay to receiver-reported video jitter and packet loss. Receivers that omit the extension keep their normal playback path.

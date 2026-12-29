@@ -1,3 +1,5 @@
+import { installWindowAim } from './window-aim.js';
+
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
 export function trackpadGain(frameWidth, stepPx) {
@@ -10,6 +12,7 @@ export function installTouchInput({
   stage,
   zoom,
   touchViewer,
+  getHost,
   touchCursor,
   softKeyboard,
   mode,
@@ -143,6 +146,14 @@ export function installTouchInput({
   }
   if (touchViewer && 'onChange' in zoom) zoom.onChange = renderCursor;
 
+  const windowAim = installWindowAim({
+    stage, zoom, getHost, enabled:touchViewer,
+    home:()=>keyTap('Home'),
+    send:(action, point)=>{
+      state.pos={x:point.x,y:point.y};
+      pointer(action,0,modifiers());
+    },
+  });
   let gesture;
   let holdTimer;
   function clampCursorToViewport() {
@@ -208,6 +219,7 @@ export function installTouchInput({
     'touchstart',
     (event) => {
       if (!touchViewer || !zoom.frame) return;
+      if (windowAim?.handle('start',event)) return;
       if (hardwarePointer) {
         hardwarePointer = false;
         document.body?.classList?.remove('external-pointer');
@@ -252,6 +264,7 @@ export function installTouchInput({
   stage.addEventListener(
     'touchmove',
     (event) => {
+      if (windowAim?.handle('move',event)) return;
       if (!gesture || !zoom.frame) return;
       if (event.cancelable) event.preventDefault();
       const g = gesture;
@@ -304,11 +317,18 @@ export function installTouchInput({
   stage.addEventListener(
     'touchend',
     (event) => {
+      if (windowAim?.handle('end',event)) return;
       if (!gesture) return;
       if (event.cancelable) event.preventDefault();
       clearTimeout(holdTimer);
       if (event.targetTouches.length) return;
-      if (gesture.drag) endDrag();
+      if (gesture.drag) {
+        const end = event.changedTouches?.[0];
+        if (gesture.direct && end && zoom.frame) {
+          state.pos = pointAt(end.clientX, end.clientY, true) ?? state.pos;
+        }
+        endDrag();
+      }
       else if (gesture.kind === 'pinch' || gesture.kind === 'pan') {
         if (!gesture.direct) {
           clampCursorToViewport();
@@ -328,7 +348,8 @@ export function installTouchInput({
     { passive: false },
   );
 
-  stage.addEventListener('touchcancel', () => {
+  stage.addEventListener('touchcancel', (event) => {
+    if (windowAim?.handle('cancel',event)) return;
     endDrag();
     gesture = null;
   });
@@ -442,6 +463,7 @@ export function installTouchInput({
     clearHudAvoidance: () => statsHud?.classList.remove('cursor-near'),
     moveTrackpad,
     cancelGesture() {
+      windowAim?.reset();
       clearTimeout(holdTimer);
       gesture = null;
     },

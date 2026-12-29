@@ -1,0 +1,200 @@
+import { getLanguage, onLanguageChange } from './i18n.js';
+
+const clamp = v => Math.max(0, Math.min(1, v));
+const position = (p, f) => ({ x: (p.clientX - f.left) / f.width, y: (p.clientY - f.top) / f.height });
+const inside = p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+
+// Selection is local. The first remote down occurs only when the user
+// intentionally moves a second finger contact (or presses the Tap button).
+export function createWindowAim({ frame, send, update, available }) {
+  let phase = 'off', anchor = null, origin = null, layout = null, point = null, dim = null;
+  const valid = () => {
+    const f = frame();
+    return available() && f && f.width > 1 && f.height > 1 &&
+      (!layout || ['width', 'height', 'left', 'top'].every(k => f[k] === layout[k]));
+  };
+  const draw = () => update(phase, point, dim);
+  function cancel(release = true) {
+    if (phase === 'off') return;
+    const dragging = phase === 'dragging';
+    const last = point;
+    phase = 'off';
+    origin = anchor = point = layout = dim = null;
+    if (dragging && release) send('up', last);
+    draw();
+  }
+  function toggle() {
+    if (phase !== 'off') { cancel(); return; }
+    if (!valid()) return;
+    phase = 'aim';
+    draw();
+  }
+  function start(touches) {
+    if (phase === 'off') return false;
+    if (!valid() || touches.length !== 1 || origin) { cancel(); return true; }
+    const f=frame();
+    layout = { left:f.left, top:f.top, width:f.width, height:f.height };
+    const p = position(touches[0], layout);
+    if (phase === 'aim' && !inside(p)) return true;
+    origin = { ...p, clientX:touches[0].clientX, clientY:touches[0].clientY };
+    dim = touches[0];
+    if (phase === 'aim') { anchor = point = p; phase = 'placing'; }
+    draw();
+    return true;
+  }
+  function move(touches) {
+    if (phase === 'off') return false;
+    if (!valid() || touches.length !== 1) { cancel(); return true; }
+    if (!origin) return true;
+    const dx = (touches[0].clientX-origin.clientX)/layout.width;
+    const dy = (touches[0].clientY-origin.clientY)/layout.height;
+    dim = touches[0];
+    if (phase === 'armed') {
+      if (Math.hypot(dx * layout.width, dy * layout.height) < 3) return true;
+      phase = 'dragging';
+      send('down', anchor);
+    }
+    const gain = phase === 'placing' ? .25 : 1;
+    point = { x: clamp(anchor.x + dx * gain), y: clamp(anchor.y + dy * gain) };
+    if (phase === 'dragging') send('move', point);
+    draw();
+    return true;
+  }
+  function end(touches, changed) {
+    if (phase === 'off') return false;
+    if (!touches.length && changed?.length===1 && origin && valid() &&
+        (phase==='placing' || phase==='dragging') &&
+        (dim.clientX!==changed[0].clientX || dim.clientY!==changed[0].clientY)) {
+      move(changed);
+    }
+    if (touches.length || !valid() || phase === 'dragging') { cancel(); return true; }
+    if (!origin) return true;
+    if (phase === 'armed' && inside(origin)) point = {x:origin.x,y:origin.y};
+    anchor = point;
+    origin = null;
+    phase = 'armed';
+    draw();
+    return true;
+  }
+  function tap() {
+    if (phase !== 'armed' || origin) return;
+    if (!valid()) {cancel();return;}
+    send('down', anchor);
+    send('up', anchor);
+    cancel(false);
+  }
+  return { start, move, end, cancel, toggle, tap, phase: () => phase };
+}
+
+export function installWindowAim({ stage, zoom, getHost, send, home, enabled }) {
+  const $ = id => document.getElementById(id);
+  const toggle = $('aimToggle'), click = $('aimClick'), marker = $('aimMarker');
+  const lens = $('aimLens'), hint = $('aimHint'), video = $('screen');
+  const warning = $('touchNotice'), connection = $('connection');
+  if (!toggle || !click || !marker || !lens || !hint || !video || !warning || !connection) return null;
+  const label = (ko,en) => getLanguage() === 'ko' ? ko : en;
+  const available = () => !!(getHost?.()?.platform === 'android' &&
+    !getHost().viewOnly && connection.hidden && !document.hidden &&
+    !$('remoteKeys')?.open && !$('panel')?.open && video.videoWidth && video.videoHeight);
+  let drawID=0, latest=null, timer=0;
+  function paint() {
+    drawID=0;
+    if (!latest || !available()) return;
+    const {x,y} = latest, f=zoom.frame;
+    if (!f) return;
+    const ctx = lens.getContext('2d', {alpha:false});
+    if (!ctx) return;
+    const w=lens.width, h=lens.height;
+    const sw=video.videoWidth * lens.clientWidth/(f.width*4);
+    const sh=video.videoHeight * lens.clientHeight/(f.height*4);
+    ctx.fillStyle='#101924';ctx.fillRect(0,0,w,h);
+    try {
+      ctx.drawImage(video,x*video.videoWidth-sw/2,y*video.videoHeight-sh/2,sw,sh,0,0,w,h);
+    } catch { /* The live track can end while a frame is being drawn. */ }
+    for (const size of [6,2]) {
+      ctx.strokeStyle=size===6?'#08222f':'#63ffe1';ctx.lineWidth=size;
+      ctx.beginPath();
+      for (const sign of [-1,1]) {
+        ctx.moveTo(w/2+6*sign,h/2);ctx.lineTo(w/2+30*sign,h/2);
+        ctx.moveTo(w/2,h/2+6*sign);ctx.lineTo(w/2,h/2+30*sign);
+      }
+      ctx.stroke();
+    }
+  }
+  function update(phase, p, finger) {
+    const active=phase!=='off';
+    toggle.textContent=active ? label('취소','Cancel') : label('정밀 조작','Precision');
+    toggle.setAttribute('aria-pressed',String(active));
+    document.body.classList.toggle('window-aiming',active);
+    click.textContent=label('한 번 탭','Tap');
+    click.hidden=phase!=='armed';
+    hint.hidden=!active;
+    hint.textContent=phase==='armed' ? label('② 빈 곳에서 끌어 이동하거나 크기를 조절하세요','② Drag anywhere to move or resize') :
+      phase==='dragging' ? label('손을 떼면 놓습니다','Lift to release') :
+      label('① 창 윗부분이나 모서리를 짚고 손을 떼세요','① Aim at a title bar or corner, then lift');
+    marker.hidden=lens.hidden=!p;
+    latest=p;
+    if (!p) {
+      if (drawID) cancelAnimationFrame(drawID);
+      drawID=0;
+      lens.width=288; // clear the temporary zoomed region even if the page remains open
+      return;
+    }
+    const f=zoom.frame;
+    const x=f.left+f.width*p.x, y=f.top+f.height*p.y;
+    marker.style.left=x+'px';marker.style.top=y+'px';
+    // Keep the preview opposite the touching finger and the selected edge.
+    const side=(finger?.clientX ?? x)<window.innerWidth/2;
+    lens.style.left=side ? 'auto':'max(10px,env(safe-area-inset-left))';
+    lens.style.right=side ? 'max(10px,env(safe-area-inset-right))':'auto';
+    lens.style.top=(finger?.clientY ?? y)<window.innerHeight*.45 ? '52%' : 'max(55px,env(safe-area-inset-top))';
+    if (!drawID) drawID=requestAnimationFrame(paint);
+  }
+  const aim=createWindowAim({ frame:()=>zoom.frame, send, update, available });
+  const dismiss=()=>{ clearTimeout(timer);warning.hidden=true; };
+  function action(button,fn) {
+    button.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation()});
+    button.addEventListener('mousedown',e=>e.preventDefault());
+    button.addEventListener('click',e=>{
+      e.preventDefault();e.stopPropagation();dismiss();
+      stage.focus({preventScroll:true});
+      fn();
+    });
+  }
+  action(toggle,aim.toggle);
+  action(click,aim.tap);
+  const homeButton=$('touchHome'), close=$('touchNoticeClose');
+  action(close,dismiss);
+  action(homeButton,()=>{if (available()) home();});
+  window.addEventListener('alpha-touch-notice',e=>{
+    if (!available()) return;
+    const copy={
+      'alpha-touch-blocked':label('현재 창은 입력이 제한됩니다. 홈에서 앱을 다시 열어 주세요.','Input is restricted here. Reopen the app from Home.'),
+      'alpha-share-front':label('공유 창 바깥을 탭하면 창이 내려갑니다.','Tap outside the sharing window to lower it.'),
+      'alpha-drag-interrupted':label('끌기가 취소됐습니다. 다시 잡아 주세요.','Drag cancelled. Grab the window again.'),
+    }[e.detail];
+    if (typeof copy!=='string') return;
+    aim.cancel();dismiss();$('touchNoticeText').textContent=copy;
+    homeButton.textContent=label('홈으로','Home');
+    close.setAttribute('aria-label',label('닫기','Close'));
+    warning.hidden=false;
+    timer=setTimeout(dismiss,6500);
+  });
+  const reset=()=>{aim.cancel();dismiss();};
+  window.addEventListener('resize',reset);
+  video.addEventListener('resize',reset);
+  window.addEventListener('blur',reset);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden) reset();});
+  onLanguageChange(()=>{ if (aim.phase()==='off') update('off',null); });
+  update('off',null);
+  return {
+    handle(kind,event) {
+      if (!enabled || aim.phase()==='off') return false;
+      if (event.cancelable) event.preventDefault();
+      if (kind==='cancel') aim.cancel();
+      else aim[kind](event.targetTouches,event.changedTouches);
+      return true;
+    },
+    reset(){aim.cancel(false);dismiss();}
+  };
+}

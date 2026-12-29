@@ -5,6 +5,33 @@ import (
 	"time"
 )
 
+func TestDragCannotCrossSessionOrQueueOverflow(t *testing.T) {
+	s := &mobileSession{}
+	h := &host{active: true, control: true, viewer: s}
+	h.enqueue(s, action{Kind: "down"})
+	for i := 0; i < 120; i++ {
+		h.enqueue(s, action{Kind: "move", X: float64(i) / 120})
+	}
+	if len(h.pending) != 2 || h.pending[1].X != 119.0/120 {
+		t.Fatal("lost most recent movement")
+	}
+	h.cancelInput(&mobileSession{})
+	if len(h.pending) != 2 {
+		t.Fatal("a stale connection cancelled this drag")
+	}
+	for i := 0; i < 63; i++ {
+		h.enqueue(s, action{Kind: "wheel"})
+	}
+	if len(h.pending) != 1 || h.pending[0].Kind != "cancel" {
+		t.Fatal("overflow kept a press")
+	}
+	h.enqueue(s, action{Kind: "down"})
+	h.cancelInput(s)
+	if len(h.pending) != 1 || h.pending[0].Kind != "cancel" {
+		t.Fatal("disconnect kept a press")
+	}
+}
+
 func TestMobileFrameTimeline(t *testing.T) {
 	var c frameClock
 	origin := time.Now()

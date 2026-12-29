@@ -149,8 +149,9 @@ public final class ScreenShareService extends Service {
                 if (!RemoteTouch.available()){stopSelf();return;}
                 byte[] actions=ShareEngine.actions();
                 if (actions!=null) RemoteTouch.deliver(actions);
+                RemoteTouch.checkHeldInput();
             }
-            main.postDelayed(this,controlling?25:120);
+            main.postDelayed(this,controlling?16:120);
         }
     };
     private void resize(int w,int h){

@@ -115,7 +115,15 @@ func (h *host) enqueue(s *mobileSession, a action) {
 	} else if len(q) < 64 {
 		h.pending = append(q, a)
 	} else {
-		h.pending = nil
+		// Losing a release must not leave a previous drag active.
+		h.pending = []action{{Kind: "cancel"}}
+	}
+}
+func (h *host) cancelInput(s *mobileSession) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.active && h.control && h.viewer == s && s != nil {
+		h.pending = []action{{Kind: "cancel"}}
 	}
 }
 func (h *host) take() string {

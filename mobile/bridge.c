@@ -107,3 +107,7 @@ JNIEXPORT void JNICALL METHOD(pairVPN)(JNIEnv *env,jclass type,jstring localIP) 
     AlphaPairVPN((char*)ip);
     (*env)->ReleaseStringUTFChars(env,localIP,ip);
 }
+
+JNIEXPORT void JNICALL METHOD(inputNotice)(JNIEnv *env,jclass type,jint reason) {
+    AlphaInputNotice(reason);
+}

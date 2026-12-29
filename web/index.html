@@ -126,6 +126,18 @@
         </svg>
       </button>
       <div id="keyBar" class="touch-only" role="toolbar" aria-label="Special keys" data-i18n-aria="keys.special" hidden></div>
+      <div id="windowTools">
+        <button type="button" id="aimClick" hidden>Tap</button>
+        <button type="button" id="aimToggle" aria-pressed="false">Precision</button>
+      </div>
+      <div id="aimHint" role="status" hidden></div>
+      <div id="aimMarker" aria-hidden="true" hidden></div>
+      <canvas id="aimLens" width="288" height="192" aria-hidden="true" hidden></canvas>
+      <div id="touchNotice" hidden>
+        <span id="touchNoticeText" role="status"></span>
+        <button type="button" id="touchHome">Home</button>
+        <button type="button" id="touchNoticeClose" aria-label="Close">×</button>
+      </div>
       <div id="connection" role="status">
         <div class="connectionCard">
           <div class="connectionBrand">
