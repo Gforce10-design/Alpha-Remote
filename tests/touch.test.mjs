@@ -73,6 +73,7 @@ function createTouchHarness({
   videoHeight = 900,
   dpr = 2,
   initialMode = 'trackpad',
+  host = null,
   touchViewer = true,
   initialPos = { x: 0.5, y: 0.5 },
 } = {}) {
@@ -171,6 +172,7 @@ function createTouchHarness({
     stage,
     zoom,
     touchViewer,
+    getHost: () => host,
     touchCursor,
     softKeyboard,
     mode: () => curMode,
@@ -357,6 +359,54 @@ test('trackpad tap, move, and 480ms long-press drag', () => {
   } finally {
     clock.restore();
   }
+});
+
+test('Android sends a held finger before its first movement and releases only once', () => {
+  const clock = createFakeClock();
+  try {
+    const h = createTouchHarness({ initialMode:'direct', host:{platform:'android'} });
+    h.dispatchTouch('touchstart', [[120,400]]);
+    clock.advance(140);
+    assert.deepEqual(h.pointerEvents,[]);
+    clock.advance(850);
+    assert.deepEqual(h.pointerEvents.map(e=>e.action),['down']);
+    h.dispatchTouch('touchmove', [[176,390]]);
+    h.dispatchTouch('touchend', [], [[180,390]]);
+    assert.deepEqual(h.pointerEvents.map(e=>e.action),['down','move','up']);
+    assert.equal(h.pointerEvents[0].pos.x,.3);
+    assert.equal(h.state.buttons,0);
+    h.pointerEvents.length=0;
+    h.dispatchTouch('touchstart', [[120,400]]);
+    clock.advance(700);
+    h.dispatchTouch('touchend', []);
+    assert.deepEqual(h.pointerEvents.map(e=>e.action),['down','up']);
+  } finally { clock.restore(); }
+});
+
+test('hold does not change pinch, cancelled touches, short swipes or other hosts', () => {
+  const clock=createFakeClock();
+  try {
+    for (const host of [{platform:'macos'},{platform:'android',viewOnly:true}]) {
+      const h=createTouchHarness({ initialMode:'direct',host });
+      h.dispatchTouch('touchstart',[[180,400]]);clock.advance(900);
+      assert.deepEqual(h.pointerEvents,[]);
+      h.dispatchTouch('touchcancel',[]);
+    }
+    const h=createTouchHarness({ initialMode:'direct',host:{platform:'android'} });
+    h.dispatchTouch('touchstart',[[180,400]]);clock.advance(100);
+    h.dispatchTouch('touchstart',[[180,400],[220,400]]);
+    h.dispatchTouch('touchmove',[[150,400],[250,400]]);
+    clock.advance(800);
+    h.dispatchTouch('touchend',[]);
+    h.dispatchTouch('touchstart',[[180,400]]);
+    h.dispatchTouch('touchcancel',[]);
+    clock.advance(1000);
+    assert.deepEqual(h.pointerEvents,[]);
+    h.dispatchTouch('touchstart',[[180,400]]);
+    h.dispatchTouch('touchmove',[[220,400]]);
+    clock.advance(650);h.dispatchTouch('touchend',[]);
+    assert.deepEqual(h.pointerEvents.map(e=>e.action),['down','move','up']);
+  } finally { clock.restore(); }
 });
 
 test('direct mode tap and drag emit expected pointer transitions', () => {

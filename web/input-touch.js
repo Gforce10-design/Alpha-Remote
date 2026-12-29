@@ -1,4 +1,4 @@
-import { installWindowAim } from './window-aim.js';
+import { HOLD_START_MS, installWindowAim } from './window-aim.js';
 
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
@@ -148,6 +148,7 @@ export function installTouchInput({
 
   const windowAim = installWindowAim({
     stage, zoom, getHost, enabled:touchViewer,
+    pressed:()=>!!(state.buttons & 1),
     home:()=>keyTap('Home'),
     send:(action, point)=>{
       state.pos={x:point.x,y:point.y};
@@ -244,8 +245,20 @@ export function installTouchInput({
         if (gesture.target) state.pos = gesture.target;
       } else if (direct) {
         const target = pointAt(p.x, p.y);
-        if (target) state.pos = target;
-        else gesture = null;
+        if (!target) { gesture = null; return; }
+        state.pos = target;
+        const host = getHost?.();
+        if (host?.platform === 'android' && !host.viewOnly) {
+          const contact = gesture;
+          holdTimer = setTimeout(() => {
+            if (gesture !== contact || contact.drag || contact.moved || state.buttons ||
+                document.hidden || !zoom.frame || mode() !== 'direct' ||
+                getHost()?.platform !== 'android' || getHost().viewOnly) return;
+            state.pos = target;
+            contact.drag = true;
+            pointer('down', 0, modifiers());
+          }, HOLD_START_MS);
+        }
       } else {
         moveTrackpad(0, 0);
         pointer('move', 0, modifiers());

@@ -9,6 +9,10 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Display;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
+import static android.view.MotionEvent.ACTION_DOWN;
+import static android.view.MotionEvent.ACTION_MOVE;
+import static android.view.MotionEvent.ACTION_UP;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebResourceRequest;
@@ -146,7 +150,7 @@ public final class MobileTest extends Instrumentation {
             preview = args.getString("routePreview");
             callbackProbe = args.getString("callbackProbe", "");
             String choice = args.getString("targetPlatform", "macos");
-            if ("windows".equals(choice) || "linux".equals(choice)) platform = choice;
+            if ("windows".equals(choice) || "linux".equals(choice) || "android".equals(choice)) platform = choice;
         }
         start();
     }
@@ -198,6 +202,9 @@ public final class MobileTest extends Instrumentation {
                 result.putString("mobile", AndroidVideoFixture.render(getTargetContext()));
             } else if (realTime || reloadDisplay) {
                 result.putString("mobile", checkRealTime());
+            } else if ("android".equals(platform)) {
+                exerciseAndroidGestures();
+                result.putString("mobile", "PASS - Android touch, magnifier, live drag, blocked notice, home, 12 taps, precise click, direct and precise holds");
             } else if (external) {
                 checkExternalDisplay();
                 result.putString("mobile", "PASS - " + platform + " " + externalMetrics + " F8+4, touch shortcut and same video session");
@@ -566,6 +573,7 @@ public final class MobileTest extends Instrumentation {
         String displayLabel = switch (platform) {
             case "windows" -> "Windows PC";
             case "linux" -> "Linux PC";
+            case "android" -> "Test tablet";
             default -> "Mac Studio";
         };
         CompletableFuture<Void> page = new CompletableFuture<>();
@@ -637,6 +645,76 @@ public final class MobileTest extends Instrumentation {
         checkUntil("login", "document.querySelector('#authForm:not([hidden])') && document.activeElement.id==='authToken'", deadline);
         if (documents.get()!=1) throw new AssertionError("unexpected document count " + documents.get());
         return activity;
+    }
+    // Inject into our own synthetic WebView only. The first down must reach
+    // the return channel while the contact is still stationary.
+    private void gesture(long down,int action,float x,float y) {
+        runOnMainSync(()->{
+            var e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x*web.getWidth(),y*web.getHeight(),0);
+            e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            web.dispatchTouchEvent(e);
+            e.recycle();
+        });
+        SystemClock.sleep(38);
+    }
+    private void button(String id) throws Exception {
+        // Wait until the button can actually receive the synthetic touch.
+        // Never click twice if the first input takes time to arrive.
+        String center = "(()=>{const el=document.getElementById('"+id+"');const r=el.getBoundingClientRect();"+
+            "const x=r.left+r.width/2,y=r.top+r.height/2;"+
+            "return el.contains(document.elementFromPoint(x,y))?[x/innerWidth,y/innerHeight]:null})()";
+        var coord=new org.json.JSONArray(windowSize(center));
+        float x=(float)coord.getDouble(0),y=(float)coord.getDouble(1);
+        if (x<=0||y<=0||x>=1||y>=1) throw new AssertionError("offscreen "+id);
+        long t=SystemClock.uptimeMillis();
+        gesture(t,ACTION_DOWN,x,y);gesture(t,ACTION_UP,x,y);
+    }
+    private void exerciseAndroidGestures() throws Exception {
+        if(!"ranchu".equals(android.os.Build.HARDWARE))throw new AssertionError("emulator only");
+        Activity a=openFixture();
+        try {
+            js("fixture login","document.getElementById('loginSeconds').value='900';document.getElementById('authToken').value='synthetic-only';document.getElementById('authSubmit').click()");
+            check("video","testPeer.opened && document.querySelector('#connection').hidden && document.querySelector('#screen').currentTime>0.3");
+            js("select direct mode","const mouse=document.getElementById('mouseButton');if(mouse.getAttribute('aria-pressed')==='true')mouse.click()");
+            check("direct mode","document.getElementById('mouseButton').getAttribute('aria-pressed')==='false'");
+            check("precision available","document.querySelector('#aimToggle').clientWidth>25");
+            button("aimToggle");
+            check("aim instruction","!document.querySelector('#aimHint').hidden");
+            long t=SystemClock.uptimeMillis();
+            gesture(t,ACTION_DOWN,.34f,.4f);gesture(t,ACTION_MOVE,.36f,.43f);gesture(t,ACTION_UP,.36f,.43f);
+            check("no injection on aim","!document.querySelector('#aimClick').hidden && document.querySelector('#aimLens').clientWidth>30 && testPeer.pointer.length===0");
+            t=SystemClock.uptimeMillis();
+            gesture(t,ACTION_DOWN,.5f,.55f);
+            checkUntil("precision hold before movement","testPeer.pointer.join(',')==='2'",t+1600);
+            for(int i=1;i<=12;i++) gesture(t,ACTION_MOVE,.5f+i*.009f,.55f+i*.01f);
+            check("in flight before release","testPeer.pointer[0]===2 && testPeer.pointer.filter(k=>k===1).length>=3 && !testPeer.pointer.includes(3)");
+            gesture(t,ACTION_UP,.608f,.67f);
+            check("release","testPeer.pointer.at(-1)===3 && document.querySelector('#aimLens').hidden");
+            js("show notice","testPeer.channel.send('alpha-touch-blocked')");
+            check("blocked notice","document.querySelector('#touchNotice').clientHeight>10");
+            button("touchHome");
+            check("home","testPeer.keys.some(k=>k[2]==='Home') && document.querySelector('#touchNotice').hidden");
+            js("reset test count","testPeer.pointer.length=0");
+            for(int i=0;i<12;i++){t=SystemClock.uptimeMillis();gesture(t,ACTION_DOWN,.4f,.38f);gesture(t,ACTION_UP,.4f,.38f);}
+            check("12 clean taps","testPeer.pointer.join(',')==='2,3,'.repeat(12).slice(0,-1)");
+            button("aimToggle");
+            check("next aim","!document.querySelector('#aimHint').hidden");
+            t=SystemClock.uptimeMillis();
+            gesture(t,ACTION_DOWN,.3f,.42f);gesture(t,ACTION_UP,.3f,.42f);
+            check("tap available","!document.querySelector('#aimClick').hidden");
+            button("aimClick");
+            check("single tap","testPeer.pointer.length===26 && testPeer.pointer.at(-1)===3 && document.querySelector('#aimLens').hidden");
+            js("reset test count","testPeer.pointer.length=0");
+            t=SystemClock.uptimeMillis();
+            gesture(t,ACTION_DOWN,.34f,.4f);
+            checkUntil("direct hold before movement","testPeer.pointer.join(',')==='2'",t+1600);
+            js("contact acknowledgement","testPeer.channel.send('alpha-touch-held')");
+            check("hold receipt","document.getElementById('pressNotice').clientHeight>8");
+            gesture(t,ACTION_MOVE,.45f,.45f);
+            check("held drag","testPeer.pointer.join(',')==='2,1'");
+            gesture(t,ACTION_UP,.45f,.45f);
+            check("one release","testPeer.pointer.join(',')==='2,1,3' && document.getElementById('pressNotice').hidden");
+        } finally { runOnMainSync(a::finish); }
     }
     private void exercise() throws Exception {
         Activity activity = openFixture();

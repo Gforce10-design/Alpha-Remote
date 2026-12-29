@@ -4,6 +4,8 @@
 
 ## Android 창 조작 회귀 시험
 
+가상 태블릿에서 앱과 테스트 APK를 설치한 후 `adb shell am instrument -w -e targetPlatform android kr.local.alpharemote.test/kr.local.alpharemote.MobileTest`로 시험합니다. 앱 안의 합성 화면에서 직접 터치와 정밀 조작의 첫 누름, 이동과 놓기, 연속 탭, 제한 안내, 홈을 검증합니다. 실기기와 계정에 접속하지 않습니다.
+
 로컬 빌드 후 `node --test tests/*.test.mjs`와 Android 단위 시험에서 조준과 놓기, 빠른 연속 탭, 입력 취소를 확인합니다. Android 에뮬레이터의 `sharingWindow` 시험은 Android 연속 제스처 생성까지 검사합니다. 접근성 권한은 켜지 않습니다.
 
 Node와 Playwright가 준비된 환경에서 `cd mobile/host` 후 `ALPHA_BROWSER_TEST=1 go test -race -count=1 -run '^TestMobileViewer$' .`을 실행합니다. 자체 합성 영상으로 첫 이동이 손을 떼기 전에 도착하는지, 제한 안내와 홈 동작이 왕복하는지, 보기 전용 화면에는 조작 도구가 없는지 검사합니다. 실기기에서는 두 기기의 역할을 바꿔 창 이동, 크기 조절, 연속 탭, 보호된 창에서 홈으로 돌아오기를 따로 확인합니다.

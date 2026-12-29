@@ -354,7 +354,7 @@ export function initSession({
       channel.onmessage = async ({ data }) => {
         if (session !== current) return;
         if (getHost()?.platform === 'android' && !getHost().viewOnly &&
-            ['alpha-touch-blocked','alpha-share-front','alpha-drag-interrupted'].includes(data)) {
+            ['alpha-touch-blocked','alpha-share-front','alpha-drag-interrupted','alpha-touch-held'].includes(data)) {
           window.dispatchEvent(new CustomEvent('alpha-touch-notice', { detail:data }));
           return;
         }

@@ -23,6 +23,24 @@ test('place the crosshair without activating the app, then drag from any free ar
   assert.deepEqual(events.slice(-2),[['move',.35,.35],['up',.35,.35]]);
   assert.equal(tool.phase(),'off');
 });
+test('long press on the second contact grabs the selected spot before any movement',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {tool,events}=setup();
+  tool.toggle();tool.start(one(120,60));
+  t.mock.timers.tick(950);tool.end([]);
+  assert.deepEqual(events,[]);
+  tool.start(one(300,165));t.mock.timers.tick(800);
+  assert.deepEqual(events,[['down',.25,.25]]);
+  tool.move(one(320,175));tool.end([]);
+  assert.deepEqual(events,[['down',.25,.25],['move',.3,.3],['up',.3,.3]]);
+});
+test('a cancelled aim cannot send a delayed hold',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {tool,events}=setup();
+  tool.toggle();tool.start(one(120,60));tool.end([]);
+  tool.start(one(300,165));t.mock.timers.tick(115);tool.cancel();
+  t.mock.timers.tick(800);assert.deepEqual(events,[]);
+});
 test('magnified aiming and precise click respect the original video rectangle',()=>{
   const {tool,events}=setup();
   tool.toggle();tool.start(one(220,110));tool.move(one(260,130));tool.end([]);

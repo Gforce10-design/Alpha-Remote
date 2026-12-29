@@ -52,7 +52,14 @@ final class DragStream {
         pump();
     }
     void tick(long now,boolean connected) {
-        if (!connected || (finger!=null && (now-finger.updated>2500 || now-finger.began>10000))) cancel();
+        if (!connected || (finger!=null && (now-finger.updated>2500 || now-finger.began>10000))) {
+            cancel();
+            return;
+        }
+        // Start the Android long-press clock while the finger is still.
+        // A down/up already waiting in the same batch stays a single tap.
+        if (finger!=null && !finger.started && pending.peek()==finger && now-finger.began>=48)
+            pump(true);
     }
     void cancel() {
         finger=null;
@@ -65,13 +72,14 @@ final class DragStream {
         pending.addLast(p);
         pump();
     }
-    private void pump() {
+    private void pump() { pump(false); }
+    private void pump(boolean startHold) {
         Press p=pending.peek();
         if (p==null || busy) return;
         double distance=Math.hypot(p.x-p.sentX,p.y-p.sentY);
-        if (!p.ended && distance<=(p.started?0:5)) return;
+        if (!p.ended && (p.started ? distance==0 : distance<=5 && !startHold)) return;
         boolean first=!p.started, last=p.ended;
-        if (first && last && distance<=5) {p.x=p.sentX;p.y=p.sentY;}
+        if (first && distance<=5) {p.x=p.sentX;p.y=p.sentY;}
         long duration=first && last ? Math.max(55,Math.min(1600,p.updated-p.began)) : last ? 12 : 18;
         Step step=new Step(p.sentX,p.sentY,p.x,p.y,duration,first,last);
         p.started=true;p.sentX=p.x;p.sentY=p.y;

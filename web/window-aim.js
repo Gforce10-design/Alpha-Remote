@@ -3,11 +3,14 @@ import { getLanguage, onLanguageChange } from './i18n.js';
 const clamp = v => Math.max(0, Math.min(1, v));
 const position = (p, f) => ({ x: (p.clientX - f.left) / f.width, y: (p.clientY - f.top) / f.height });
 const inside = p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+// Give a second finger time to initiate a pinch, without waiting for movement.
+export const HOLD_START_MS = 220;
 
-// Selection is local. The first remote down occurs only when the user
-// intentionally moves a second finger contact (or presses the Tap button).
+// Selection is local. The second contact can drag immediately or hold the
+// selected spot before moving. A brief second tap simply repositions the aim.
 export function createWindowAim({ frame, send, update, available }) {
   let phase = 'off', anchor = null, origin = null, layout = null, point = null, dim = null;
+  let holdTimer;
   const valid = () => {
     const f = frame();
     return available() && f && f.width > 1 && f.height > 1 &&
@@ -15,6 +18,7 @@ export function createWindowAim({ frame, send, update, available }) {
   };
   const draw = () => update(phase, point, dim);
   function cancel(release = true) {
+    clearTimeout(holdTimer);
     if (phase === 'off') return;
     const dragging = phase === 'dragging';
     const last = point;
@@ -39,6 +43,16 @@ export function createWindowAim({ frame, send, update, available }) {
     origin = { ...p, clientX:touches[0].clientX, clientY:touches[0].clientY };
     dim = touches[0];
     if (phase === 'aim') { anchor = point = p; phase = 'placing'; }
+    else if (phase === 'armed') {
+      const contact = origin;
+      holdTimer = setTimeout(() => {
+        if (phase !== 'armed' || origin !== contact) return;
+        if (!valid()) { cancel(); return; }
+        phase = 'dragging';
+        send('down', anchor);
+        draw();
+      }, HOLD_START_MS);
+    }
     draw();
     return true;
   }
@@ -51,6 +65,7 @@ export function createWindowAim({ frame, send, update, available }) {
     dim = touches[0];
     if (phase === 'armed') {
       if (Math.hypot(dx * layout.width, dy * layout.height) < 3) return true;
+      clearTimeout(holdTimer);
       phase = 'dragging';
       send('down', anchor);
     }
@@ -61,6 +76,7 @@ export function createWindowAim({ frame, send, update, available }) {
     return true;
   }
   function end(touches, changed) {
+    clearTimeout(holdTimer);
     if (phase === 'off') return false;
     if (!touches.length && changed?.length===1 && origin && valid() &&
         (phase==='placing' || phase==='dragging') &&
@@ -86,11 +102,11 @@ export function createWindowAim({ frame, send, update, available }) {
   return { start, move, end, cancel, toggle, tap, phase: () => phase };
 }
 
-export function installWindowAim({ stage, zoom, getHost, send, home, enabled }) {
+export function installWindowAim({ stage, zoom, getHost, send, home, enabled, pressed }) {
   const $ = id => document.getElementById(id);
   const toggle = $('aimToggle'), click = $('aimClick'), marker = $('aimMarker');
   const lens = $('aimLens'), hint = $('aimHint'), video = $('screen');
-  const warning = $('touchNotice'), connection = $('connection');
+  const warning = $('touchNotice'), connection = $('connection'), receipt = $('pressNotice');
   if (!toggle || !click || !marker || !lens || !hint || !video || !warning || !connection) return null;
   const label = (ko,en) => getLanguage() === 'ko' ? ko : en;
   const available = () => !!(getHost?.()?.platform === 'android' &&
@@ -129,8 +145,8 @@ export function installWindowAim({ stage, zoom, getHost, send, home, enabled }) 
     click.textContent=label('한 번 탭','Tap');
     click.hidden=phase!=='armed';
     hint.hidden=!active;
-    hint.textContent=phase==='armed' ? label('② 빈 곳에서 끌어 이동하거나 크기를 조절하세요','② Drag anywhere to move or resize') :
-      phase==='dragging' ? label('손을 떼면 놓습니다','Lift to release') :
+    hint.textContent=phase==='armed' ? label('② 빈 곳에서 끌어 보세요. 길게 누를 때는 1초 뒤에 움직이세요.','② Drag anywhere. Hold for 1 second first to long-press.') :
+      phase==='dragging' ? label('누르는 중 · 움직인 뒤 손을 떼세요','Holding · move and lift to release') :
       label('① 창 윗부분이나 모서리를 짚고 손을 떼세요','① Aim at a title bar or corner, then lift');
     marker.hidden=lens.hidden=!p;
     latest=p;
@@ -151,7 +167,9 @@ export function installWindowAim({ stage, zoom, getHost, send, home, enabled }) 
     if (!drawID) drawID=requestAnimationFrame(paint);
   }
   const aim=createWindowAim({ frame:()=>zoom.frame, send, update, available });
-  const dismiss=()=>{ clearTimeout(timer);warning.hidden=true; };
+  let receiptTimer=0;
+  const hideReceipt=()=>{clearTimeout(receiptTimer);if (receipt) receipt.hidden=true;};
+  const dismiss=()=>{ clearTimeout(timer);warning.hidden=true;hideReceipt(); };
   function action(button,fn) {
     button.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation()});
     button.addEventListener('mousedown',e=>e.preventDefault());
@@ -168,6 +186,15 @@ export function installWindowAim({ stage, zoom, getHost, send, home, enabled }) 
   action(homeButton,()=>{if (available()) home();});
   window.addEventListener('alpha-touch-notice',e=>{
     if (!available()) return;
+    if (e.detail==='alpha-touch-held') {
+      if (!receipt || !pressed?.()) return;
+      // Acknowledge the delivered contact, not a successful OS window grab.
+      dismiss();
+      receipt.textContent=label('누름 전달됨 · 잡히면 끌어 보세요','Touch received · drag once the app responds');
+      receipt.hidden=false;
+      receiptTimer=setTimeout(hideReceipt,1600);
+      return;
+    }
     const copy={
       'alpha-touch-blocked':label('현재 창은 입력이 제한됩니다. 홈에서 앱을 다시 열어 주세요.','Input is restricted here. Reopen the app from Home.'),
       'alpha-share-front':label('공유 창 바깥을 탭하면 창이 내려갑니다.','Tap outside the sharing window to lower it.'),
@@ -181,14 +208,17 @@ export function installWindowAim({ stage, zoom, getHost, send, home, enabled }) 
     timer=setTimeout(dismiss,6500);
   });
   const reset=()=>{aim.cancel();dismiss();};
-  window.addEventListener('resize',reset);
-  video.addEventListener('resize',reset);
+  const onResize=()=>{if (aim.phase()!=='aim') reset();};
+  window.addEventListener('resize',onResize);
+  video.addEventListener('resize',onResize);
+  window.addEventListener('mouseup',hideReceipt);
   window.addEventListener('blur',reset);
   document.addEventListener('visibilitychange',()=>{if(document.hidden) reset();});
   onLanguageChange(()=>{ if (aim.phase()==='off') update('off',null); });
   update('off',null);
   return {
     handle(kind,event) {
+      if (kind==='end' || kind==='cancel' || kind==='start') hideReceipt();
       if (!enabled || aim.phase()==='off') return false;
       if (event.cancelable) event.preventDefault();
       if (kind==='cancel') aim.cancel();

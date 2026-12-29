@@ -74,7 +74,7 @@ public final class RemoteTouch extends AccessibilityService {
     private void notice(int reason) {
         if (this!=instance || !ScreenShareService.controlling) return;
         long now=SystemClock.uptimeMillis();
-        if (lastReason==reason && now-lastNotice<1600) return;
+        if (lastReason==reason && now-lastNotice<(reason==4?160:1600)) return;
         lastNotice=now;lastReason=reason;
         ShareEngine.inputNotice(reason);
     }
@@ -169,6 +169,8 @@ public final class RemoteTouch extends AccessibilityService {
                     main.removeCallbacks(timeout);
                     previous=ok && !step.last()?stroke:null;
                     if (!ok) notice(3);
+                    else if (step.first() && !step.last() && step.x0()==step.x1() &&
+                            step.y0()==step.y1() && touch.tracking()) notice(4);
                     done.accept(ok);
                 }
                 @Override public void onCompleted(GestureDescription g){finish(true);}

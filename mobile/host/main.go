@@ -349,6 +349,8 @@ func (h *host) notifyTouch(reason int) {
 		msg = "alpha-share-front"
 	case 3:
 		msg = "alpha-drag-interrupted"
+	case 4:
+		msg = "alpha-touch-held"
 	default:
 		return
 	}

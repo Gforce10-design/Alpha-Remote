@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.5.2 for Android, 29 December 2026
+
+Direct and precision touch can send a stationary press before a drag. The Android host acknowledges the initial contact on the authenticated input channel. Both sides keep the existing controls for disconnects, foreground changes and restricted windows.
+
 ## Alpha Remote 1.5.1 for Android, 29 December 2026
 
 The Android host now combines small drag updates at the same screen pixel. A stationary final release still ends the gesture.

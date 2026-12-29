@@ -36,6 +36,29 @@ public class DragStreamTest {
         assertTrue(end.last());assertEquals(63,end.x0(),0);assertEquals(88,end.x1(),0);
         d.complete(true);assertFalse(stream.active());
     }
+    @Test public void holdingStartsAtRestAndContinuesWithoutANewDown() {
+        var d=new Device();var s=new DragStream(d);
+        s.down(41,63,100);s.tick(110,true);assertTrue(d.steps.isEmpty());
+        s.tick(165,true);assertEquals(1,d.steps.size());
+        var hold=d.steps.get(0);
+        assertTrue(hold.first());assertFalse(hold.last());
+        assertEquals(hold.x0(),hold.x1(),0);assertEquals(hold.y0(),hold.y1(),0);
+        d.complete(true);s.tick(680,true);assertEquals(1,d.steps.size());
+        s.move(91,75,790);
+        assertFalse(d.steps.get(1).first());assertEquals(41,d.steps.get(1).x0(),0);
+        d.complete(true);s.up(91,75,950);assertTrue(d.steps.get(2).last());
+        d.complete(true);assertFalse(s.active());
+    }
+    @Test public void cancelledOrExpiredHoldCannotBecomeANewTap() {
+        var d=new Device();var s=new DragStream(d);
+        s.down(45,60,10);s.tick(40,false);s.tick(120,true);
+        assertFalse(s.active());assertTrue(d.steps.isEmpty());
+        s.down(45,60,200);s.tick(270,true);d.complete(true);
+        s.tick(3500,true);
+        assertTrue(d.steps.get(1).last());d.complete(true);
+        s.move(60,30,3800);s.up(60,30,3890);
+        assertEquals(2,d.steps.size());assertFalse(s.active());
+    }
     @Test public void oneShotTapAndLongPressKeepTheirDuration() {
         var d=new Device();var s=new DragStream(d);
         s.down(31,20,50);s.move(33,19,80);assertTrue(d.steps.isEmpty());
