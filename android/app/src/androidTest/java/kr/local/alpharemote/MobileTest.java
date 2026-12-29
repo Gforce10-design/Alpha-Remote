@@ -38,7 +38,7 @@ public final class MobileTest extends Instrumentation {
     private boolean reloadDisplay;
     private boolean syntheticVideo;
     private boolean sandboxTransport;
-    private String preview;
+    private String preview,idle;
     private static native int testTransport(String testDir);
     private Display second;
     private String externalMetrics;
@@ -134,6 +134,7 @@ public final class MobileTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         sharingWindow = args != null && "yes".equals(args.getString("sharingWindow"));
+        if (args!=null) idle=args.getString("idleTest");
         shareSetup = args != null && "yes".equals(args.getString("checkShareSetup"));
         shareForm = args != null && "yes".equals(args.getString("checkShareForm"));
         external = args != null && "yes".equals(args.getString("secondaryDisplay"));
@@ -167,7 +168,9 @@ public final class MobileTest extends Instrumentation {
                 throw new IllegalArgumentException("unknown callback probe");
             if (realTime && reloadDisplay)
                 throw new IllegalArgumentException("run fiveMinutes and reloadDisplay separately");
-            if (sharingWindow) {
+            if (idle!=null) {
+                result.putString("mobile",IdleVideoFixture.run(this,idle));
+            } else if (sharingWindow) {
                 SharingWindowFixture.run(this);
                 result.putString("mobile", "PASS - sharing window lowered without forwarding the first tap");
             } else if (shareForm) {

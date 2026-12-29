@@ -18,7 +18,7 @@ import android.media.MediaFormat;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
-import android.os.Bundle;
+import android.os.SystemClock;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
@@ -44,6 +44,7 @@ public final class ScreenShareService extends Service {
     private MediaProjection projection;
     private VirtualDisplay output;
     private MediaCodec encoder;
+    private LiveFrameSource liveSource;
     private Surface surface;
     private int width,height,rawW,rawH,density;
     private byte[] config;
@@ -124,19 +125,24 @@ public final class ScreenShareService extends Service {
     }
     private final Runnable check=new Runnable() {
         private int ticks;
+        private long nextVideoCheck;
         @Override public void run(){
             if (closing.get())return;
             if (!getSystemService(PowerManager.class).isInteractive() ||
                     getSystemService(KeyguardManager.class).isDeviceLocked()) { stopSelf();return; }
-            if (ticks++%12==0){
+            if (Build.VERSION.SDK_INT<34 && ticks++%12==0) {
                 Point screen=size();
                 video.post(() -> {
-                    if (Build.VERSION.SDK_INT<34 && (screen.x!=rawW||screen.y!=rawH)) resize(screen.x,screen.y);
-                    if (encoder!=null && ShareEngine.needsKeyframe()) {
-                        Bundle keys=new Bundle();
-                        keys.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0);
-                        try {encoder.setParameters(keys);} catch (IllegalStateException e){stopSelf();}
-                    }
+                    if (screen.x!=rawW || screen.y!=rawH) resize(screen.x,screen.y);
+                });
+            }
+            // Feedback does not depend on whether the user enabled touch.
+            // Check from the capture thread, separately from the input queue.
+            long now=SystemClock.elapsedRealtime();
+            if (now>=nextVideoCheck) {
+                nextVideoCheck=now+100;
+                video.post(()->{
+                    if (!closing.get() && liveSource!=null) liveSource.poll(ShareEngine.needsKeyframe());
                 });
             }
             if (controlling) {
@@ -184,6 +190,7 @@ public final class ScreenShareService extends Service {
                         if ((info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0) {
                             config=new byte[info.size];buf.get(config);return;
                         }
+                        if (liveSource!=null) liveSource.output();
                         boolean sync=(info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0;
                         int prefix=sync&&config!=null?config.length:0;
                         byte[] bytes=new byte[prefix+info.size];
@@ -204,9 +211,11 @@ public final class ScreenShareService extends Service {
                 output.resize(width,height,density);
                 output.setSurface(surface);
             }
+            liveSource=new LiveFrameSource(video,output,encoder,surface,this::stopSelf);
         } catch (Exception failed) {stopSelf();}
     }
     private void releaseEncoder(){
+        if (liveSource!=null) {liveSource.close();liveSource=null;}
         if (encoder!=null){
             MediaCodec old=encoder;encoder=null;
             try {old.stop();} catch (IllegalStateException ignored){}

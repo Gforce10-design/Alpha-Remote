@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.3.10 for Android, 29 December 2026
+
+The Android host refreshes the existing virtual display surface when the connected viewer needs a keyframe and the display is idle. The original user consent and capture lifetime are preserved. No previous frame is stored for replay.
+
 ## Alpha Remote 1.3.9 for Android, 29 December 2026
 
 A single remote tap outside a focused, floating Alpha Remote sharing window can move the sharing task to the back. The tap is consumed. No new permissions or window-content access are required.

@@ -84,3 +84,14 @@ adb shell am instrument -w -e sharingWindow yes kr.local.alpharemote.test/kr.loc
 ```
 
 계측 APK에서만 원격 탭의 좌표와 공유 상태를 모의합니다. 보기 전용, 창 내부, 가장자리 탭은 창을 유지해야 합니다. 정상 외부 탭에서 공유 작업이 종료되지 않고 초점이 뒤쪽 시계 앱으로 옮겨 가야 합니다. Android 화면 캡처나 접근성 권한 승인은 사용하지 않습니다. 물리 기기의 영상 전송과 터치 시험은 별도입니다.
+
+## 정지 화면 첫 영상 시험
+
+API 36 태블릿 에뮬레이터에서 본문에 나온 로컬 앱과 계측 APK를 설치한 뒤 두 방향을 확인합니다.
+
+```sh
+adb shell am instrument -w -e idleTest landscape kr.local.alpharemote.test/kr.local.alpharemote.MobileTest
+adb shell am instrument -w -e idleTest portrait kr.local.alpharemote.test/kr.local.alpharemote.MobileTest
+```
+
+계측 앱은 외부 앱이나 실제 화면이 포함되지 않는 단색 가상 디스플레이를 만듭니다. 영상 버퍼가 멈춘 것을 확인한 뒤 운영 앱의 프레임 갱신 코드를 사용해 매번 새 H.264 기준 프레임이 생성되는지 확인합니다. 종료 직전의 갱신 요청이 취소되는지도 검사합니다. 입력에서 인코더 출력까지 측정하며 인터넷 연결 시간은 포함하지 않습니다.
