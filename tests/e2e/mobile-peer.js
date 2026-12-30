@@ -2,7 +2,7 @@
 // in-process WebRTC peers. Never capture or control the computer running tests.
 (() => {
   const original = window.fetch.bind(window);
-  const state = window.testPeer = { keys: [], pointer: [], offers: 0, opened: false };
+  const state = window.testPeer = { keys: [], pointer: [], popup: [], offers: 0, opened: false };
   const NativePeer = window.RTCPeerConnection;
   window.RTCPeerConnection = class extends NativePeer {
     constructor(config) {
@@ -12,7 +12,7 @@
   };
   const status = {
     name: 'Test Mac', platform: 'macos', screenRecording: true, accessibility: true,
-    virtualDisplays: false, codecs: ['H264'], sameDevice: false,
+    virtualDisplays: false, codecs: ['H264'], sameDevice: false,popupControl:true,
     displays: [{ id: 'main', primary: true, name: 'Display', width: 960, height: 540,
       pixelWidth: 960, pixelHeight: 540, refreshRate: 60 }],
   };
@@ -47,7 +47,16 @@
       }
       channel.onmessage = ({data}) => {
         if (data === 'video-ready') state.videoReady = true;
-        if (typeof data === 'string') return;
+        if (typeof data === 'string') {
+          if(data.startsWith('{')) {
+            const request=JSON.parse(data);
+            if(['window-begin','window-move','window-resize'].includes(request.type)){
+              state.popup.push(request.type);
+              if(request.type!=='window-begin')channel.send('alpha-window-finished');
+            }
+          }
+          return;
+        }
         const bytes = new Uint8Array(data);
         if ([5,6].includes(bytes[0])) {
           state.keys.push([bytes[0],bytes[1],new TextDecoder().decode(bytes.subarray(4))]);

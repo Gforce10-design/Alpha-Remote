@@ -122,18 +122,32 @@ public final class StandbyService extends AccessibilityService {
         StandbyService s=current;
         if(s==null || target.lastApp()<0 || !s.unlocked() || !RemoteTouch.controlEnabled() ||
                 !ShareEngine.viewerActive())return false;
+        return WindowAreas.samePopup(s.areas(),target.lastApp(),target.systemEvent(),
+            Math.max(1,Math.round(s.getResources().getDisplayMetrics().density)),x,y,ongoing);
+    }
+    static PopupPlan.Box popup(TouchTarget target,int dp){
+        StandbyService s=current;
+        if(s==null || target.eligibleWindow()<0 || !s.unlocked() || !RemoteTouch.controlEnabled() ||
+                !ShareEngine.viewerActive() || SharingWindow.front()!=null)return null;
+        return WindowAreas.popup(s.areas(),target,dp);
+    }
+    static boolean settling(TouchTarget target,int id){
+        StandbyService s=current;
+        return s!=null && s.unlocked() && RemoteTouch.controlEnabled() && ShareEngine.viewerActive() &&
+            WindowAreas.settling(s.areas(),target,id,Math.max(1,Math.round(s.getResources().getDisplayMetrics().density)));
+    }
+    private java.util.List<WindowAreas.Area> areas(){
         try {
             var list=new ArrayList<WindowAreas.Area>();
             Rect r=new Rect();
-            for(AccessibilityWindowInfo w:s.getWindows()) {
+            for(AccessibilityWindowInfo w:getWindows()) {
                 if(Build.VERSION.SDK_INT>=33 && w.getDisplayId()!=Display.DEFAULT_DISPLAY)continue;
                 w.getBoundsInScreen(r);
                 list.add(new WindowAreas.Area(w.getId(),w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION,
                     w.isActive(),w.isFocused(),w.getLayer(),r.left,r.top,r.right,r.bottom));
             }
-            return WindowAreas.samePopup(list,target.lastApp(),target.systemEvent(),
-                Math.max(1,Math.round(s.getResources().getDisplayMetrics().density)),x,y,ongoing);
-        }catch(RuntimeException unavailable){return false;}
+            return list;
+        }catch(RuntimeException unavailable){return java.util.List.of();}
     }
     @Override public void onInterrupt(){if(enabled){pause(PAUSED);RemoteTouch.clearPress();}}
     @Override public void onDestroy(){

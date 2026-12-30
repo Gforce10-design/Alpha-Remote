@@ -406,6 +406,7 @@ function startViewer() {
     $('sound').hidden = host.audioAvailable === false;
     document.body.classList.toggle('read-only', Boolean(host.viewOnly));
     document.body.classList.toggle('phone-target', ['android','ios'].includes(host.platform));
+    document.body.classList.toggle('popup-control',host.platform==='android' && !host.viewOnly && host.popupControl===true);
     if (host.platform === 'android' && !saved.touch) prefs.touch = 'direct';
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];

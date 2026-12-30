@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.6.1 for Android, 30 December 2026
+
+Adds explicit move and resize controls for the currently focused popup on compatible Android devices. Window geometry stays on the host. The authenticated viewer sends a relative change only. Existing permissions and standby enrollment are unchanged.
+
 ## Alpha Remote 1.6.0 for Android, 30 December 2026
 
 Adds an opt-in, low-rate standby mode for Android 11 and later with a separate owner-enabled accessibility service, notification controls, authenticated video and session revocation on lock. The existing high-frame-rate MediaProjection mode keeps its system consent flow. The optional service uses window geometry to distinguish a popup caption from a change of foreground app.

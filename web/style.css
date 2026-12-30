@@ -2299,3 +2299,42 @@ body.window-aiming.touch-mode.phone-target:not(.read-only) #viewer:has(#connecti
 }
 #viewer:has(#remoteKeys[open],#panel[open],#connection:not([hidden])) :is(#windowTools,#touchNotice,#aimHint,#aimMarker,#aimLens,#pressNotice),
 body.external-pointer #viewer #windowTools {display:none!important;}
+
+/* Explicit, one-shot position or size adjustment of the current Android popup. */
+#popupToggle, #popupArrow, #popupHint {display:none;}
+body.popup-control:not(.window-aiming) #popupToggle {display:block;}
+body.popup-control.touch-mode:not(.read-only):not(.moving-popup):not(.window-aiming) #viewer:has(#connection[hidden]) #windowTools {
+  right:max(10px,env(safe-area-inset-right));left:auto;
+}
+body.moving-popup #viewer :is(#aimToggle,#touchCursor,#mouseDock,#remoteKeysButton) {display:none!important;}
+body.moving-popup.touch-mode.phone-target:not(.read-only) #viewer:has(#connection[hidden]) #windowTools {
+  left:50%;right:auto;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 8px);
+}
+#viewer #windowTools :is(#popupMove,#popupSize)[aria-pressed=true] {
+  color:#042d31;background:#80f0d2;border-color:#b6ffed;
+}
+#viewer #popupHint:not([hidden]) {
+  display:block;position:fixed;pointer-events:none;z-index:6;left:50%;top:max(10px,env(safe-area-inset-top));
+  transform:translateX(-50%);padding:10px 14px;border-radius:15px;
+  background:#0a2639f5;color:#eefffc;border:1px solid #63d8c6ae;
+  font:600 14px/1.42 system-ui,sans-serif;text-align:center;word-break:keep-all;
+  width:max-content;max-width:calc(100vw - 22px);
+}
+#viewer #popupArrow:not([hidden]) {
+  display:block;position:fixed;pointer-events:none;z-index:7;transform-origin:0 50%;
+  height:4px;border-radius:4px;background:#75ffe1;box-shadow:0 0 2px 2px #031826;
+}
+#popupArrow::before,#popupArrow::after {
+  content:'';position:absolute;top:50%;width:14px;height:14px;background:#75ffe1;box-shadow:0 0 1px 1px #092035;
+}
+#popupArrow::before {left:0;transform:translate(-50%,-50%);border-radius:50%;}
+#popupArrow::after {right:-7px;transform:translateY(-50%);clip-path:polygon(0 0,100% 50%,0 100%);}
+#viewer:has(#remoteKeys[open],#panel[open],#connection:not([hidden])) :is(#popupHint,#popupArrow) {display:none!important;}
+body.touch-mode.popup-control #viewer #transferStack {
+  bottom:calc(max(12px,env(safe-area-inset-bottom)) + 78px);
+}
+body.touch-mode.popup-control #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transferStack {
+  bottom:calc(max(12px,env(safe-area-inset-bottom)) + 148px);
+}
+body:is(.moving-popup,.window-aiming) #transferToast[data-purpose="view"],
+body.popup-control #viewer:has(#pressNotice:not([hidden])) #transferToast[data-purpose="view"] {display:none!important;}

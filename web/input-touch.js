@@ -148,6 +148,7 @@ export function installTouchInput({
 
   const windowAim = installWindowAim({
     stage, zoom, getHost, enabled:touchViewer,
+    sendWindow:send,
     pressed:()=>!!(state.buttons & 1),
     home:()=>keyTap('Home'),
     send:(action, point)=>{

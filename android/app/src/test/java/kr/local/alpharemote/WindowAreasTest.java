@@ -26,4 +26,26 @@ public class WindowAreasTest {
         assertFalse(ok(List.of(chrome,bar),-1,72,1400,148));
         assertFalse(ok(List.of(chrome,bar),8,72,1400,148));
     }
+    @Test public void aWindowCommandRequiresOneIdentifiedForegroundAndASingleCaption(){
+        var expected=new PopupPlan.Box(71,776,110,2290,1248);
+        assertEquals(expected,WindowAreas.popup(List.of(chrome,bar),71,-1,2));
+        assertNull(WindowAreas.popup(List.of(chrome,bar,bar),71,-1,2));
+        assertNull(WindowAreas.popup(List.of(chrome),71,-1,2));
+        assertNull(WindowAreas.popup(List.of(chrome,bar),71,52,2));
+        assertNull(WindowAreas.popup(List.of(chrome,bar),-1,-1,2));
+    }
+    @Test public void sameAppOnlyWhenSecondaryIdIsTheExactCaption() {
+        var t=new TouchTarget();
+        t.window("org.demo.viewer",71,"kr.local.alpharemote");
+        t.window("org.demo.viewer",72,"kr.local.alpharemote");
+        assertNotNull(WindowAreas.popup(List.of(chrome,bar),t,2));
+        t.window("org.demo.viewer",74,"kr.local.alpharemote");
+        assertNull(WindowAreas.popup(List.of(chrome,bar),t,2));
+        t.window("org.demo.viewer",71,"kr.local.alpharemote");
+        t.window("org.other.editor",72,"kr.local.alpharemote");
+        assertNull(WindowAreas.popup(List.of(chrome,bar),t,2));
+        t.window("org.demo.viewer",71,"kr.local.alpharemote");
+        t.window("com.android.settings",72,"kr.local.alpharemote");
+        assertNull(WindowAreas.popup(List.of(chrome,bar),t,2));
+    }
 }

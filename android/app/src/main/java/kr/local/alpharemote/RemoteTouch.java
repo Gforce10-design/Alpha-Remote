@@ -16,17 +16,44 @@ import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 
-/** Explicit, attended remote assistance. No window-content or notification access. */
+/** Explicit remote assistance. This service does not read window content or notifications. */
 public final class RemoteTouch extends AccessibilityService {
     private static volatile RemoteTouch instance;
     private final TouchTarget target = new TouchTarget();
     private final ShareWindowTap windowTap=new ShareWindowTap();
     private final DragStream touch=new DragStream(this::submit);
     private final Handler main=new Handler(Looper.getMainLooper());
+    private final PopupMotion popup=new PopupMotion(new PopupMotion.Driver(){
+        @Override public boolean swipe(PopupPlan.Swipe path,Consumer<Boolean> complete) {
+            if (!controlEnabled() || !ShareEngine.viewerActive() || SharingWindow.front()!=null ||
+                    getSystemService(KeyguardManager.class).isKeyguardLocked())return false;
+            Path stroke=new Path();
+            stroke.moveTo(path.x(),path.y());
+            stroke.lineTo(path.endX(),path.endY());
+            try {
+                GestureDescription gesture=new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(stroke,0,440)).build();
+                return dispatchGesture(gesture,new GestureResultCallback() {
+                    @Override public void onCompleted(GestureDescription g){complete.accept(true);}
+                    @Override public void onCancelled(GestureDescription g){complete.accept(false);}
+                },main);
+            }catch(IllegalArgumentException|IllegalStateException unavailable){return false;}
+        }
+        @Override public void after(long millis,Runnable action){main.postDelayed(action,millis);}
+        @Override public void result(int message){notice(message);}
+        @Override public boolean settling(int id){return StandbyService.settling(target,id);}
+    });
     private GestureDescription.StrokeDescription previous;
     private long lastNotice;
     private int lastReason;
     private int width,height;
+    private PopupPlan.Box pinned;
+    private long pinnedAt,pinnedViewer;
+    private final Runnable forgetPin=()->pinned=null;
+    private void checkPopupFocus(){
+        if(pinned!=null && pinned.id()!=target.eligibleWindow() && pinned.id()!=target.previousWindow())pinned=null;
+        popup.focus(target);
+    }
     static boolean controlEnabled() {
         return (ScreenShareService.running && ScreenShareService.controlling) ||
                 (android.os.Build.VERSION.SDK_INT>=30 && StandbyService.permitsTouch());
@@ -35,12 +62,18 @@ public final class RemoteTouch extends AccessibilityService {
         return android.os.Build.VERSION.SDK_INT>=30 && StandbyService.samePopup(target,x,y,ongoing);
     }
     static void windowRemoved(int id) {
-        if(instance!=null)instance.target.removed(id);
+        if(instance!=null){
+            instance.target.removed(id);
+            instance.checkPopupFocus();
+        }
     }
     static void clearPress() {
         if (instance!=null) instance.cancelPress();
     }
     private void cancelPress() {
+        pinned=null;
+        main.removeCallbacks(forgetPin);
+        popup.cancel();
         touch.cancel();
         windowTap.reset();
     }
@@ -74,6 +107,7 @@ public final class RemoteTouch extends AccessibilityService {
     private void windowEvent(AccessibilityEvent event){
         if (event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         if (target.window(String.valueOf(event.getPackageName()),event.getWindowId(),getPackageName())) {
+            checkPopupFocus();
             windowTap.reset();
             if (safePopup(0,0,true)) return;
             // A window may gain focus as the first part of its own drag.
@@ -94,9 +128,51 @@ public final class RemoteTouch extends AccessibilityService {
     private void notice(int reason) {
         if (this!=instance || !controlEnabled()) return;
         long now=SystemClock.uptimeMillis();
-        if (lastReason==reason && now-lastNotice<(reason==4?160:1600)) return;
+        if (lastReason==reason && now-lastNotice<(reason>=4?160:1600)) return;
         lastNotice=now;lastReason=reason;
         ShareEngine.inputNotice(reason);
+    }
+    private void pinPopup() {
+        if(popup.active())return;
+        pinned=null;
+        main.removeCallbacks(forgetPin);
+        if(android.os.Build.VERSION.SDK_INT>=30 && !touch.active()){
+            int dp=Math.max(1,Math.round(getResources().getDisplayMetrics().density));
+            pinned=StandbyService.popup(target,dp);
+        }
+        if(pinned==null){notice(PopupMotion.UNAVAILABLE);return;}
+        pinnedAt=SystemClock.uptimeMillis();
+        pinnedViewer=ShareEngine.standbyViewer();
+        main.postDelayed(forgetPin,8000);
+    }
+    @SuppressWarnings("deprecation")
+    private void positionPopup(double x,double y,boolean resize) {
+        if (popup.active())return;
+        PopupPlan.Box start=pinned;
+        pinned=null;
+        main.removeCallbacks(forgetPin);
+        if (start==null || SystemClock.uptimeMillis()-pinnedAt>8000 ||
+                pinnedViewer!=ShareEngine.standbyViewer()) {notice(PopupMotion.INTERRUPTED);return;}
+        if (android.os.Build.VERSION.SDK_INT<30 || !StandbyService.available() ||
+                !Double.isFinite(x) || !Double.isFinite(y) || Math.abs(x)>0.75 || Math.abs(y)>0.75 ||
+                touch.active() || SharingWindow.front()!=null) {
+            notice(PopupMotion.UNAVAILABLE);return;
+        }
+        var display=getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        if(display==null){notice(PopupMotion.UNAVAILABLE);return;}
+        Point screen=new Point();
+        display.getRealSize(screen);
+        int dp=Math.max(1,Math.round(getResources().getDisplayMetrics().density));
+        long client=ShareEngine.standbyViewer();
+        var plan=PopupPlan.create(start,screen.x,screen.y,dp,(int)Math.round(x*screen.x),
+            (int)Math.round(y*screen.y),resize);
+        popup.start(plan,()->{
+            if(!controlEnabled() || !ShareEngine.viewerActive() || client!=ShareEngine.standbyViewer())return null;
+            Point now=new Point();
+            display.getRealSize(now);
+            if(!screen.equals(now))return null;
+            return StandbyService.popup(target,dp);
+        });
     }
     @SuppressWarnings("deprecation")
     private void input(JSONObject event) {
@@ -112,6 +188,13 @@ public final class RemoteTouch extends AccessibilityService {
             performGlobalAction(GLOBAL_ACTION_HOME);
             return;
         }
+        if (kind.equals("window-begin")){pinPopup();return;}
+        if(kind.equals("window-move") || kind.equals("window-resize")){
+            positionPopup(event.optDouble("x",Double.NaN),event.optDouble("y",Double.NaN),kind.equals("window-resize"));
+            return;
+        }
+        if(popup.active())return;
+        if(kind.equals("down") || kind.equals("key"))pinned=null;
         var front=SharingWindow.front();
         boolean canDispatch=target.canTouch(front!=null);
         if (front!=null) {

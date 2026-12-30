@@ -102,8 +102,24 @@ func decodeAction(data []byte) (a action, ok bool) {
 			return a, false
 		}
 	case '{':
-		var input struct{ Type, Text string }
-		if json.Unmarshal(data, &input) != nil || input.Type != "text" || len(input.Text) > 4096 {
+		var input struct {
+			Type, Text string
+			DX, DY     *float64
+		}
+		if json.Unmarshal(data, &input) != nil {
+			return
+		}
+		if input.Type=="window-begin" && len(data)<=64 && input.Text=="" && input.DX==nil && input.DY==nil {
+			return action{Kind:"window-begin"},true
+		}
+		if input.Type == "window-move" || input.Type == "window-resize" {
+			if len(data) > 192 || input.Text != "" || input.DX == nil || input.DY == nil ||
+				math.Abs(*input.DX) > .75 || math.Abs(*input.DY) > .75 || math.Hypot(*input.DX, *input.DY) < .002 {
+				return
+			}
+			return action{Kind: input.Type, X: *input.DX, Y: *input.DY}, true
+		}
+		if input.Type != "text" || len(input.Text) > 4096 {
 			return
 		}
 		a.Kind = "text"
@@ -196,6 +212,10 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 			}
 			a, ok := decodeAction(m.Data)
 			if !ok || (channel.Label() == "mouse" && a.Kind == "move") {
+				return
+			}
+			if (a.Kind == "window-begin" || a.Kind == "window-move" || a.Kind == "window-resize") &&
+				(channel.Label() != "input" || !channel.Ordered() || !m.IsString || h.platform != "android") {
 				return
 			}
 			h.enqueue(s, a)

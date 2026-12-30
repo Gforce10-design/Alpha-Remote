@@ -381,6 +381,14 @@ func (h *host) notifyTouch(reason int) {
 		msg = "alpha-drag-interrupted"
 	case 4:
 		msg = "alpha-touch-held"
+	case 5:
+		msg = "alpha-window-unavailable"
+	case 6:
+		msg = "alpha-window-finished"
+	case 7:
+		msg = "alpha-window-unchanged"
+	case 8:
+		msg = "alpha-window-interrupted"
 	default:
 		return
 	}

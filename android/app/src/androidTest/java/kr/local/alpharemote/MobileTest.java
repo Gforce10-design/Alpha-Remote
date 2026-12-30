@@ -718,6 +718,19 @@ public final class MobileTest extends Instrumentation {
             check("held drag","testPeer.pointer.join(',')==='2,1'");
             gesture(t,ACTION_UP,.45f,.45f);
             check("one release","testPeer.pointer.join(',')==='2,1,3' && document.getElementById('pressNotice').hidden");
+            js("clear popup counts","testPeer.pointer.length=0");
+            for(int i=0;i<2;i++){
+                button("popupToggle");
+                check("popup choices","document.getElementById('popupMove').clientWidth>5");
+                if(i==1)button("popupSize");
+                check("selected action","document.getElementById('"+(i==0?"popupMove":"popupSize")+"').getAttribute('aria-pressed')==='true'");
+                t=SystemClock.uptimeMillis();
+                gesture(t,ACTION_DOWN,.41f,.45f);gesture(t,ACTION_MOVE,.53f,.54f);
+                check("local preview","document.getElementById('popupArrow').clientWidth>1");
+                gesture(t,ACTION_UP,.53f,.54f);
+                check("remote completion","testPeer.popup.length==="+(i*2+2)+" && !document.getElementById('pressNotice').hidden && !document.body.classList.contains('moving-popup')");
+            }
+            check("popup wire","testPeer.popup.join(',')==='window-begin,window-move,window-begin,window-resize' && testPeer.pointer.length===0");
         } finally { runOnMainSync(a::finish); }
     }
     private void exercise() throws Exception {

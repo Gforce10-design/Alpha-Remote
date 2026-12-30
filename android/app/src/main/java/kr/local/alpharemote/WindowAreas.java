@@ -29,7 +29,7 @@ final class WindowAreas {
             boolean title=a.app && !a.active && !a.focused &&
                 Math.abs(a.l-app.l)<=dp && Math.abs(a.r-app.r)<=dp && Math.abs(a.t-app.t)<=dp &&
                 h>=12*dp && h<=64*dp && h*4<app.b-app.t;
-            if(!title || hasCaption)return false;
+            if(!title || hasCaption || (eventId>=0 && eventId!=a.id))return false;
             // Reject notification shade, IME and system overlays. Only the
             // center grip and the very edge can be used on a title strip.
             if(!ongoing && a.inside(x,y)){
@@ -37,8 +37,43 @@ final class WindowAreas {
                 boolean corner=(x-app.l<edge || app.r-x<=edge) && y-app.t<edge;
                 if(!corner && Math.abs(x-(app.l+app.r)/2)>(app.r-app.l)/4)return false;
             }
-            hasCaption=eventId==a.id || eventId<0;
+            hasCaption=true;
         }
         return hasCaption;
+    }
+    static PopupPlan.Box popup(List<Area> windows,int expectedId,int eventId,int dp) {
+        if(!samePopup(windows,expectedId,eventId,dp,0,0,true))return null;
+        for (Area w:windows) if(w.id==expectedId)
+            return new PopupPlan.Box(w.id,w.l,w.t,w.r,w.b);
+        return null;
+    }
+    static PopupPlan.Box popup(List<Area> windows,TouchTarget target,int dp) {
+        var box=popup(windows,target.eligibleWindow(),target.systemEvent(),dp);
+        if(box!=null)return box;
+        // Some apps publish the title bar as their final state event. Use
+        // the previous ID only when both events were from the same regular
+        // app AND the newer ID is exactly its non-focused title strip.
+        if(target.previousWindow()<0 || target.eligibleWindow()<0 || target.systemEvent()>=0)return null;
+        return popup(windows,target.previousWindow(),target.eligibleWindow(),dp);
+    }
+    // For deciding whether to read the bounds again ONLY. A moving label
+    // can lag the application by a display frame. Never dispatch from here.
+    static boolean settling(List<Area> windows,TouchTarget target,int id,int dp) {
+        if(id<0 || (id!=target.eligibleWindow() && id!=target.previousWindow()))return false;
+        Area app=null;
+        for(Area a:windows)if(a.active || a.focused){
+            if(a.id!=id || !a.active || !a.focused || !a.app || app!=null)return false;
+            app=a;
+        }
+        if(app==null)return false;
+        boolean strip=false;
+        for(Area a:windows) {
+            if(a.id==id || a.layer<=app.layer || !a.overlaps(app))continue;
+            if(strip || !a.app || a.b-a.t<12*dp || a.b-a.t>64*dp ||
+                    Math.abs(a.l-app.l)>32*dp || Math.abs(a.t-app.t)>32*dp || Math.abs(a.r-app.r)>32*dp)
+                return false;
+            strip=true;
+        }
+        return strip;
     }
 }

@@ -1,4 +1,5 @@
 import { getLanguage, onLanguageChange } from './i18n.js';
+import { createPopupGesture } from './popup-control.js';
 
 const clamp = v => Math.max(0, Math.min(1, v));
 const position = (p, f) => ({ x: (p.clientX - f.left) / f.width, y: (p.clientY - f.top) / f.height });
@@ -102,7 +103,7 @@ export function createWindowAim({ frame, send, update, available }) {
   return { start, move, end, cancel, toggle, tap, phase: () => phase };
 }
 
-export function installWindowAim({ stage, zoom, getHost, send, home, enabled, pressed }) {
+export function installWindowAim({ stage, zoom, getHost, send, home, enabled, pressed, sendWindow }) {
   const $ = id => document.getElementById(id);
   const toggle = $('aimToggle'), click = $('aimClick'), marker = $('aimMarker');
   const lens = $('aimLens'), hint = $('aimHint'), video = $('screen');
@@ -181,11 +182,77 @@ export function installWindowAim({ stage, zoom, getHost, send, home, enabled, pr
   }
   action(toggle,aim.toggle);
   action(click,aim.tap);
+  const popupToggle=$('popupToggle'), move=$('popupMove'), size=$('popupSize');
+  const popupHint=$('popupHint'), arrow=$('popupArrow');
+  let awaiting=false, finishTimer=0;
+  function renderPopup(mode,start,point) {
+    const active=!!mode;
+    document.body.classList.toggle('moving-popup',active);
+    popupToggle.textContent=active?label('취소','Cancel'):label('창 조작','Window');
+    popupToggle.setAttribute('aria-pressed',String(active));
+    move.textContent=label('이동','Move');
+    size.textContent=label('크기','Size');
+    move.hidden=size.hidden=popupHint.hidden=!active;
+    move.setAttribute('aria-pressed',String(mode==='move'));
+    size.setAttribute('aria-pressed',String(mode==='resize'));
+    popupHint.textContent=mode==='move'
+      ? label('창 이동 · 화면 어디서나 원하는 방향으로 밀고 떼세요','Move · swipe anywhere and release')
+      : label('창 크기 · 오른쪽 아래로 키우고 왼쪽 위로 줄이세요','Size · drag ↘ to enlarge or ↖ to shrink');
+    arrow.hidden=!(active && start && point && start!==point);
+    if(!arrow.hidden) {
+      const dx=point.x-start.x,dy=point.y-start.y;
+      arrow.style.left=start.x+'px';
+      arrow.style.top=start.y+'px';
+      arrow.style.width=Math.hypot(dx,dy)+'px';
+      arrow.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
+    }
+  }
+  function showResult(text,duration) {
+    hideReceipt();
+    receipt.textContent=text;receipt.hidden=false;
+    receiptTimer=setTimeout(hideReceipt,duration);
+  }
+  const canAdjust=()=>available() && getHost().popupControl===true && !pressed?.() && !awaiting;
+  const popup=createPopupGesture({
+    frame:()=>zoom.frame, available:canAdjust,
+    emit(event){
+      sendWindow(event);
+      if(event.type==='window-begin')return;
+      awaiting=true;
+      showResult(label('창 조절 중…','Adjusting window…'),4600);
+      finishTimer=setTimeout(()=>{
+        awaiting=false;
+        showResult(label('창이 바뀌었는지 확인해 주세요.','Check the window position.'),3000);
+      },4500);
+    },
+    redraw:renderPopup
+  });
+  action(popupToggle,()=>{
+    if(popup.mode()){popup.reset();return;}
+    if(!canAdjust())return;
+    aim.cancel();popup.choose('move');
+  });
+  action(move,()=>popup.choose('move'));
+  action(size,()=>popup.choose('resize'));
+  renderPopup(null);
+  function clearPopup(){
+    clearTimeout(finishTimer);awaiting=false;popup.reset();
+  }
   const homeButton=$('touchHome'), close=$('touchNoticeClose');
   action(close,dismiss);
   action(homeButton,()=>{if (available()) home();});
   window.addEventListener('alpha-touch-notice',e=>{
     if (!available()) return;
+    if(typeof e.detail==='string' && e.detail.startsWith('alpha-window-')) {
+      const message={
+        'alpha-window-finished':label('창 조절 완료','Window adjusted'),
+        'alpha-window-unavailable':label('대상 기기에서 일반 앱을 팝업으로 열고 창 구분 권한을 확인하세요.','Open a popup and enable window detection on the host.'),
+        'alpha-window-unchanged':label('창이 움직이지 않았습니다. 앱의 창 크기 제한을 확인하세요.','No change. Check the window size limits.'),
+        'alpha-window-interrupted':label('창 상태가 달라져 중단했습니다. 위치를 확인하세요.','Window changed. Check its position before retrying.'),
+      }[e.detail];
+      if(message){clearPopup();showResult(message,e.detail==='alpha-window-finished'?1600:4300);}
+      return;
+    }
     if (e.detail==='alpha-touch-held') {
       if (!receipt || !pressed?.()) return;
       // Acknowledge the delivered contact, not a successful OS window grab.
@@ -207,17 +274,25 @@ export function installWindowAim({ stage, zoom, getHost, send, home, enabled, pr
     warning.hidden=false;
     timer=setTimeout(dismiss,6500);
   });
-  const reset=()=>{aim.cancel();dismiss();};
+  const reset=()=>{aim.cancel();clearPopup();dismiss();};
   const onResize=()=>{if (aim.phase()!=='aim') reset();};
   window.addEventListener('resize',onResize);
   video.addEventListener('resize',onResize);
   window.addEventListener('mouseup',hideReceipt);
   window.addEventListener('blur',reset);
   document.addEventListener('visibilitychange',()=>{if(document.hidden) reset();});
-  onLanguageChange(()=>{ if (aim.phase()==='off') update('off',null); });
+  onLanguageChange(()=>{ if (aim.phase()==='off') update('off',null);renderPopup(popup.mode()); });
   update('off',null);
   return {
     handle(kind,event) {
+      if(enabled && (popup.mode() || awaiting)) {
+        if(event.cancelable)event.preventDefault();
+        if(!awaiting){
+          if(kind==='cancel')popup.reset();
+          else popup[kind](event.targetTouches,event.changedTouches);
+        }
+        return true;
+      }
       if (kind==='end' || kind==='cancel' || kind==='start') hideReceipt();
       if (!enabled || aim.phase()==='off') return false;
       if (event.cancelable) event.preventDefault();
@@ -225,6 +300,6 @@ export function installWindowAim({ stage, zoom, getHost, send, home, enabled, pr
       else aim[kind](event.targetTouches,event.changedTouches);
       return true;
     },
-    reset(){aim.cancel(false);dismiss();}
+    reset(){aim.cancel(false);clearPopup();dismiss();}
   };
 }

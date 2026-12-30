@@ -47,6 +47,29 @@ func TestMobileFrameTimeline(t *testing.T) {
 		t.Error("back-to-back samples reused same timestamp")
 	}
 }
+func TestPopupCommandIsOnlyABoundedRelativeChange(t *testing.T) {
+	if first,ok:=decodeAction([]byte(`{"type":"window-begin"}`)); !ok || first.Kind!="window-begin" {t.Fatal("popup begin rejected")}
+	for _, kind := range []string{"window-move", "window-resize"} {
+		event, ok := decodeAction([]byte(`{"type":"` + kind + `","dx":-0.5,"dy":0.23}`))
+		if !ok || event.X != -.5 || event.Y != .23 || event.Kind != kind {
+			t.Fatal("wrong relative popup change")
+		}
+	}
+	for _, payload := range []string{
+		`{"type":"window-begin","dx":0.2}`,
+		`{"type":"window-move","dx":0.3}`,
+		`{"type":"window-move","dx":0.1,"dy":0.76}`,
+		`{"type":"window-resize","dx":"0.1","dy":0.1}`,
+		`{"type":"window-resize","dx":0,"dy":0}`,
+		`{"type":"window-focus","dx":0.2,"dy":0.5}`,
+		`{"type":"window-move","dx":5e400,"dy":0.01}`,
+		`{"type":"window-move","dx":null,"dy":0.01}`,
+	} {
+		if _, ok := decodeAction([]byte(payload)); ok {
+			t.Fatal("accepted unsupported popup action")
+		}
+	}
+}
 
 func TestVideoAcknowledgementKeepsNextDelta(t *testing.T) {
 	s := new(mobileSession)

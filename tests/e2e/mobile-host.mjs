@@ -118,6 +118,7 @@ try {
   if (desktop) await page.mouse.click(591,407);
   else await page.touchscreen.tap(591, 407);
   assert.equal(await page.locator('#aimToggle').isVisible(), control && !desktop);
+  assert.equal(await page.locator('#popupToggle').isVisible(), control && !desktop);
   if (control && !desktop) {
     stage = 'restricted input notice';
     await page.locator('#touchHome').tap();
@@ -153,6 +154,18 @@ try {
       }
       await touch('touchend',719,550);
       await page.locator('#aimLens').waitFor({ state:'hidden' });
+    }
+    stage = 'popup adjustment';
+    for(const resize of [false,true]){
+      await page.locator('#popupToggle').tap();
+      if(resize)await page.locator('#popupSize').tap();
+      assert.equal(await page.locator(resize?'#popupSize':'#popupMove').getAttribute('aria-pressed'),'true');
+      await touch('touchstart',503,301);
+      await touch('touchmove',592,402);
+      assert.equal(await page.locator('#popupArrow').isVisible(),true);
+      await touch('touchend',606,410);
+      await page.waitForFunction(()=>/조절 완료|Window adjusted/.test(document.getElementById('pressNotice').textContent));
+      assert.equal(await page.locator('#popupArrow').isVisible(),false);
     }
   }
   stage = 'home shortcut';

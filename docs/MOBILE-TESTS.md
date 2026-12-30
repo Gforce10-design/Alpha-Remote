@@ -10,6 +10,8 @@
 
 ## Android 창 조작 회귀 시험
 
+`PopupPlanTest`는 모서리의 시작 좌표와 최종 창 크기를 확인합니다. `PopupMotionTest`는 다른 창으로 전환하거나 연결을 끊었을 때 후속 조작이 실행되지 않는지 검사합니다. `WindowAreasTest`는 일반 앱과 제목 표시줄의 식별자가 바뀌어도 동일한 창인지 확인하는 조건을 검증합니다. 터치용 브라우저 시험은 상대 이동량 전송 순서와 실제 버튼의 전환을 함께 확인합니다.
+
 대기 상태는 `adb shell am instrument -w -e idleTest standby kr.local.alpharemote.test/kr.local.alpharemote.MobileTest`로 시험합니다. 자체 가상 디스플레이에 색을 바꿔 그립니다. 접속자가 없을 때는 인코딩이 멈추고, 접속이 돌아오면 새 키 프레임과 후속 움직임이 도착하는지 네 번 확인합니다. 실제 기기 화면은 캡처하지 않습니다.
 
 가상 태블릿에서 앱과 테스트 APK를 설치한 후 `adb shell am instrument -w -e targetPlatform android kr.local.alpharemote.test/kr.local.alpharemote.MobileTest`로 시험합니다. 앱 안의 합성 화면에서 직접 터치와 정밀 조작의 첫 누름, 이동과 놓기, 연속 탭, 제한 안내, 홈을 검증합니다. 실기기와 계정에 접속하지 않습니다.

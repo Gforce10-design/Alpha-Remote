@@ -325,6 +325,7 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" && route == "/api/status" {
 		reply(w, map[string]any{"name": h.platformName(), "platform": h.platform, "deviceType": h.deviceType(), "screenRecording": true,
 			"accessibility": h.control, "audioAvailable": false, "viewOnly": !h.control,
+			"popupControl": h.platform == "android" && h.control,
 			"displayModes": false, "virtualDisplays": false, "sameDevice": false, "codecs": []string{"H264"},
 			"displays": []map[string]any{{"id": "screen", "name": h.platformName(), "width": width, "height": height,
 				"pixelWidth": width, "pixelHeight": height, "refreshRate": 60, "primary": true}}})

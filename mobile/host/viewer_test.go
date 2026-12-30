@@ -124,6 +124,7 @@ func TestMobileViewer(t *testing.T) {
 			dragTest := control && os.Getenv("ALPHA_DESKTOP") != "1" && os.Getenv("ALPHA_MAC_TEST_RUNNER") == ""
 			held, moved := false, false
 			releases, drags, homes := 0, 0, 0
+			popup := ""
 			index := 0
 			for {
 				select {
@@ -174,6 +175,14 @@ func TestMobileViewer(t *testing.T) {
 								if event.Key == "Home" {
 									homes++
 								}
+							case "window-begin":
+								popup += "begin "
+							case "window-move", "window-resize":
+								if held || event.X <= 0 || event.Y <= 0 {
+									t.Fatal("bad window direction")
+								}
+								popup += event.Kind + " "
+								h.notifyTouch(6)
 							}
 						}
 						down = down || event.Kind == "down"
@@ -190,6 +199,9 @@ func TestMobileViewer(t *testing.T) {
 					}
 					if dragTest && (held || releases != 4 || drags != 2 || homes != 2) {
 						t.Fatalf("precision input: held=%t releases=%d drags=%d home=%d", held, releases, drags, homes)
+					}
+					if dragTest && popup != "begin window-move begin window-resize " {
+						t.Fatal("window commands did not arrive once, in order")
 					}
 					if h.current() != nil {
 						t.Fatal("logout did not release viewer")
