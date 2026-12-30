@@ -56,4 +56,19 @@ public class DeviceGroupsTest {
             assertEquals(place,DeviceGroups.group(List.of(app),id->place).get(0).place());
         assertEquals(APPS,DeviceGroups.group(List.of(app),id->AUTO).get(0).place());
     }
+    @Test public void suspendedStandbyKeepsOneDisabledRowAndAnExplanation() {
+        var phone=node("phone","android","timeout","");
+        for(String state:List.of("locked","screen-off","no-input","vpn","not-ready")){
+            var paused=new HostDiscovery.Computer(URI.create("https://host.demo.ts.net:7443/"),
+                "Tablet","android",10,"tablet",false,state,"alpha-android","phone",true);
+            var rows=DeviceGroups.group(List.of(phone,paused),id->AUTO);
+            assertEquals(1,rows.size());
+            var row=rows.get(0);
+            assertSame(phone,row.primary());
+            assertSame(paused,row.route());
+            assertFalse(row.route().connectable());
+            assertFalse(DeviceAvailability.message(state).isEmpty());
+        }
+        assertEquals(2,DeviceGroups.group(List.of(phone,node("alpha-android","android","not-ready","phone")),id->AUTO).size());
+    }
 }

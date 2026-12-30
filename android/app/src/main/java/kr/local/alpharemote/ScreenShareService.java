@@ -50,7 +50,7 @@ public final class ScreenShareService extends Service {
     private byte[] config;
 
     static synchronized boolean stage(byte[] value,boolean touch) {
-        if (running || pending!=null) return false;
+        if (running || pending!=null || StandbyService.running()) return false;
         pending=value;requestedTouch=touch;return true;
     }
     static synchronized boolean hasPending() {return pending!=null;}

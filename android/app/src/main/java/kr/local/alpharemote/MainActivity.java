@@ -58,10 +58,13 @@ public final class MainActivity extends ComponentActivity {
     private final Runnable shareCheck = new Runnable() {
         @Override public void run() {
             if (!started || viewer != null) return;
-            if (showingShare != ScreenShareService.running) {
+            if (showingShare != (ScreenShareService.running || StandbyService.requested(MainActivity.this))) {
                 renderIdentity();
                 refreshDiscovery();
-            } else if (showingShare) root.postDelayed(this,800);
+            } else if (showingShare) {
+                if(StandbyService.requested(MainActivity.this))renderStandby();
+                root.postDelayed(this,800);
+            }
         }
     };
 
@@ -191,6 +194,10 @@ public final class MainActivity extends ComponentActivity {
             refreshDiscovery();
         }));
         home.findViewById(R.id.stopSharing).setOnClickListener(v -> {
+            if(StandbyService.requested(this)){
+                StandbyService.stop(this);
+                renderIdentity();refreshDiscovery();return;
+            }
             if (!ScreenShareService.running) return;
             v.setEnabled(false);
             ((TextView)home.findViewById(R.id.sharingInfo)).setText(R.string.stopping);
@@ -204,12 +211,18 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void renderIdentity() {
-        showingShare = ScreenShareService.running;
+        showingShare = ScreenShareService.running || StandbyService.requested(this);
         renderSharing(showingShare,ScreenShareService.controlling);
+        if(StandbyService.requested(this))renderStandby();
         root.removeCallbacks(shareCheck);
         if (started && showingShare && viewer == null) root.postDelayed(shareCheck,800);
     }
 
+    private void renderStandby(){
+        ((TextView)home.findViewById(R.id.sharingInfo)).setText(StandbyService.running()?
+            StandbyService.stateLabel():R.string.standby_access);
+        ((Button)home.findViewById(R.id.stopSharing)).setText(R.string.standby_end);
+    }
     // Render the status without starting capture or opening any connections.
     void renderSharing(boolean sharing, boolean touch) {
         String role = DeviceLabels.role(this);
@@ -221,6 +234,7 @@ public final class MainActivity extends ComponentActivity {
         home.findViewById(R.id.shareGuide).setVisibility(sharing ? View.GONE : View.VISIBLE);
         home.findViewById(R.id.sharingBanner).setVisibility(sharing ? View.VISIBLE : View.GONE);
         home.findViewById(R.id.stopSharing).setEnabled(true);
+        ((Button)home.findViewById(R.id.stopSharing)).setText(R.string.stop_share);
         ((TextView)home.findViewById(R.id.sharingInfo)).setText(getString(R.string.local_active,role,
             getString(touch ? R.string.touch_mode : R.string.watch_mode)));
         ((Button)home.findViewById(R.id.share)).setText(sharing ? R.string.local_manage : R.string.share_title);
@@ -259,7 +273,7 @@ public final class MainActivity extends ComponentActivity {
         renderInventory(vpn, devices, vpn ? "announced" : "vpn", "");
     }
     void renderInventory(boolean vpn, List<HostDiscovery.Computer> devices,String state,String registeredAs) {
-        URI own = ScreenShareService.running ? HostAddress.parse(ShareEngine.link()) : null;
+        URI own = ScreenShareService.running || StandbyService.running() ? HostAddress.parse(ShareEngine.link()) : null;
         deviceList.render(vpn, devices, own, state, registeredAs);
     }
 

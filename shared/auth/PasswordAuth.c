@@ -120,6 +120,16 @@ void tr_auth_replace(tr_auth *a, const char *record) {
     UNLOCK(a);
 }
 
+// Local device lock or consent withdrawal. Keep the verifier and all
+// rate limits intact. An in-flight login must not cross this boundary.
+void tr_auth_end_sessions(tr_auth *a) {
+    if (!a) return;
+    LOCK(a);
+    a->generation++;
+    memset(a->sessions, 0, sizeof(a->sessions));
+    UNLOCK(a);
+}
+
 bool tr_auth_has_password(tr_auth *a) {
     if (!a) return false;
     LOCK(a);

@@ -23,6 +23,7 @@ bool tr_password_record_valid(const char *record);
 tr_auth *tr_auth_create(const char *record);
 void tr_auth_free(tr_auth *auth);
 void tr_auth_replace(tr_auth *auth, const char *record);
+void tr_auth_end_sessions(tr_auth *auth);
 bool tr_auth_live(tr_auth *auth, uint64_t id);
 bool tr_auth_has_password(tr_auth *auth); // for the local settings UI only
 

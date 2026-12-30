@@ -119,6 +119,7 @@ final class DeviceList {
             String shortName = device.address()==null ? "" : DeviceLabels.shortHost(device.address());
             String hint = item.paired() ? "공유용 등록과 통합  ·  "+shortName :
                 ambiguous || (linked && !shortName.equalsIgnoreCase(name)) ? shortName : "";
+            if(device.standby())hint=device.connectable()?"항상 대기  ·  비밀번호로 접속  ·  최대 약 3fps":"항상 대기  ·  연결 일시 중지";
             next.add(new Row(device.address(), name, device.kind(), hint, device.deviceType(), device.viewOnly(),
                 item.primary().id(), device.issue(), DeviceLabels.favorite(context,item.primary()),
                 device.id(),item.place(),device.platform()));

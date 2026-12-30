@@ -240,10 +240,11 @@ func (h *host) offer(sdp string, id uint64, peer string) (string, string, error)
 	s.playoutID = selectedPlayout(sender.GetParameters().HeaderExtensions)
 	h.mu.Lock()
 	old := h.viewer
-	if !h.active || !h.auth.valid(id) || (old != nil && !old.ended.Load() && old.grant != id) {
+	if !h.active || h.paused != "" || !h.auth.valid(id) || (old != nil && !old.ended.Load() && old.grant != id) {
 		h.mu.Unlock()
 		return "", "", errors.New("unavailable")
 	}
+	h.viewerNumber++
 	h.viewer = s
 	h.pending = nil
 	if old != nil && h.control {

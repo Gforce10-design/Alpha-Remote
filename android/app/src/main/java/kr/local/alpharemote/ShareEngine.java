@@ -16,6 +16,9 @@ final class ShareEngine {
     static native void identity(byte[] label, boolean tablet);
     static native byte[] verifier(byte[] password);
     static native boolean beginVerified(byte[] verifier, int width, int height, boolean control);
+    static native boolean beginStandby(byte[] verifier, int width, int height);
+    static native void standbyState(int reason);
+    static native long standbyViewer();
     static native void frame(byte[] data, int width, int height, boolean key);
     static native boolean needsKeyframe();
     static native boolean viewerActive();

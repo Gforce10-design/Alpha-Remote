@@ -40,6 +40,9 @@ type host struct {
 	identity            deviceIdentity
 	width, height       int
 	control, active     bool
+	standby             bool
+	paused              string
+	viewerNumber        uint64
 	pending             []action
 	owner               func(string) bool
 	ctx                 context.Context
@@ -96,13 +99,62 @@ func (h *host) viewerActive() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.viewer
-	return h.active && s != nil && s.connected.Load() && !s.ended.Load() && h.auth.valid(s.grant)
+	return h.active && h.paused == "" && s != nil && s.connected.Load() && !s.ended.Load() && h.auth.valid(s.grant)
+}
+
+// Local counter, never a credential or part of a network message.
+func (h *host) standbyViewer() uint64 {
+	if h == nil || !h.standby {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.viewer
+	if !h.active || h.paused != "" || s == nil || !s.connected.Load() || s.ended.Load() || !h.auth.valid(s.grant) {
+		return 0
+	}
+	return h.viewerNumber
 }
 
 func (h *host) owns(s *mobileSession) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.active && h.viewer == s && s != nil && h.auth.valid(s.grant)
+	return h.active && h.paused == "" && h.viewer == s && s != nil && h.auth.valid(s.grant)
+}
+
+// Called only by the local, explicitly enabled Android service. There is no
+// network operation for enabling standby, unlocking or changing permissions.
+func (h *host) standbyState(code int) {
+	if h == nil || !h.standby {
+		return
+	}
+	reason := "not-ready"
+	switch code {
+	case 0:
+		reason = ""
+	case 1:
+		reason = "locked"
+	case 2:
+		reason = "screen-off"
+	case 3:
+		reason = "no-input"
+	case 4:
+		reason = "vpn"
+	}
+	h.mu.Lock()
+	if !h.active || h.paused == reason {
+		h.mu.Unlock()
+		return
+	}
+	h.paused = reason
+	old := h.viewer
+	h.viewer = nil
+	h.pending = nil
+	h.auth.endSessions()
+	h.mu.Unlock()
+	if old != nil {
+		go old.pc.Close()
+	}
 }
 func (h *host) closeViewer(s *mobileSession) {
 	if s == nil {
@@ -119,7 +171,7 @@ func (h *host) closeViewer(s *mobileSession) {
 func (h *host) enqueue(s *mobileSession, a action) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.active || h.viewer != s || !h.control {
+	if !h.active || h.paused != "" || h.viewer != s || !h.control {
 		return
 	}
 	q := h.pending
@@ -142,7 +194,7 @@ func (h *host) cancelInput(s *mobileSession) {
 func (h *host) take() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.control || !h.active || h.viewer == nil || !h.auth.valid(h.viewer.grant) || len(h.pending) == 0 {
+	if !h.control || !h.active || h.paused != "" || h.viewer == nil || !h.auth.valid(h.viewer.grant) || len(h.pending) == 0 {
 		return ""
 	}
 	q := h.pending
@@ -218,6 +270,7 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	active := h.active
+	paused := h.paused
 	width, height := h.width, h.height
 	h.mu.Unlock()
 	if !active {
@@ -226,7 +279,13 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "GET" && route == "/api/device" {
 		info := map[string]any{"service": "alpharemote", "name": h.platformName(), "platform": h.platform,
-			"ready": true, "deviceType": h.deviceType(), "viewing": false, "viewOnly": !h.control}
+			"ready": paused == "", "deviceType": h.deviceType(), "viewing": false, "viewOnly": !h.control}
+		if h.standby {
+			info["standby"] = true
+		}
+		if paused != "" {
+			info["reason"] = paused
+		}
 		if h.identity.vpnNodeID != "" {
 			info["vpnNodeID"] = h.identity.vpnNodeID
 		}
@@ -239,6 +298,10 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if route == "/api/wake" {
 		http.NotFound(w, r)
+		return
+	}
+	if paused != "" {
+		http.Error(w, "Host paused", http.StatusLocked)
 		return
 	}
 	var secret []byte
@@ -319,10 +382,13 @@ func (h *host) platformName() string {
 func newHost(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Certificate, platform string, identity deviceIdentity, password []byte, w, height int, control bool) (*host, error) {
 	record := passwordRecord(password)
 	defer clear(record)
-	return newHostFromRecord(network, state, certificate, platform, identity, record, w, height, control)
+	return newHostFromRecord(network, state, certificate, platform, identity, record, w, height, control, false)
 }
 
-func newHostFromRecord(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Certificate, platform string, identity deviceIdentity, record []byte, w, height int, control bool) (*host, error) {
+func newHostFromRecord(network *tsnet.Server, state *ipnstate.Status, certificate *tls.Certificate, platform string, identity deviceIdentity, record []byte, w, height int, control, standby bool) (*host, error) {
+	if standby && (platform != "android" || !control || identity.vpnNodeID == "") {
+		return nil, errors.New("standby requires a linked Android host")
+	}
 	if state == nil || state.Self == nil || state.Self.UserID == 0 || w <= 0 || height <= 0 {
 		return nil, errors.New("not ready")
 	}
@@ -382,6 +448,10 @@ func newHostFromRecord(network *tsnet.Server, state *ipnstate.Status, certificat
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &host{auth: authentication, api: api, mux: mux, platform: platform, identity: identity, authority: name + ":7443", width: w,
 		height: height, control: control && platform == "android", active: true, ctx: ctx, cancel: cancel}
+	if standby {
+		h.standby = true
+		h.paused = "not-ready"
+	}
 	h.owner = func(addr string) bool {
 		c, stop := context.WithTimeout(ctx, 3*time.Second)
 		defer stop()

@@ -49,6 +49,17 @@ int main(void) {
     assert(sscanf(out.json,"{\"session\":\"%64[0-9a-f]",app)==1);
     now+=121;
     assert(tr_auth_route(host,peer,"POST","/api/auth/ping",app,NULL,NULL,0,&out)==401);
+    assert(ar_auth_route(host,peer,"POST","/api/auth/password",NULL,NULL,"900",
+                         fixture,strlen(fixture),&out)==200);
+    assert(sscanf(out.json,"{\"session\":\"%64[0-9a-f]",app)==1);
+    assert(tr_auth_route(host,peer,"GET","/api/status",app,NULL,NULL,0,&out)==0);
+    uint64_t before_lock=out.id;
+    assert(tr_auth_live(host,before_lock));
+    tr_auth_end_sessions(host);
+    assert(!tr_auth_live(host,before_lock) && tr_auth_has_password(host));
+    assert(tr_auth_route(host,peer,"POST","/api/auth/ping",app,NULL,NULL,0,&out)==401);
+    assert(ar_auth_route(host,peer,"POST","/api/auth/password",NULL,NULL,"900",
+                         fixture,strlen(fixture),&out)==200);
     tr_auth_free(host);
-    puts("PASS 5 durations, foreground resume, media idle, expiry, logout, legacy clients");
+    puts("PASS 5 durations, foreground resume, media idle, expiry, logout, legacy clients, lock and fresh login");
 }

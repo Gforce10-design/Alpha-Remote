@@ -2,6 +2,12 @@
 
 이 저장소의 `web/`이 Android 앱과 Mac 호스트용 브라우저 뷰어의 공통 소스입니다. `android/app`에서 생성하는 APK에는 이 뷰어가 정적 리소스로 들어갑니다. `/api/` 요청과 WebRTC 통신은 선택한 호스트와 직접 이뤄집니다. 원격 비밀번호 처리와 영상 송신 코드는 기존 CokacRemote의 것을 사용합니다.
 
+## Android 항상 대기 시험
+
+- `mobile/host`에서 `ALPHA_STANDBY_TEST=1 go test -race -tags integration -run '^TestPrivateNetworkRoundTrip$' -count=1 .`을 실행하면 격리된 Tailscale 시험망에서 초기 차단, 로그인, 영상과 터치, 잠금과 해제, 이전 로그인 거부, 새 접속과 로그아웃을 검증합니다.
+- `StandbyPolicyTest`에서 화면 꺼짐, 잠금, 알림, 접근성, VPN과 인증 조건을 확인합니다. `WindowAreasTest`는 제목 표시줄, 보호된 창 겹침, 이전 포커스 상실을 구분합니다.
+- 실기기에서는 설치 직후 대기가 꺼져 있는지 먼저 확인합니다. 소유자가 직접 활성화한 뒤 앱을 내려놓고 기기 선택과 비밀번호만으로 접속합니다. 알림의 중지, 화면 끄기, 잠금 해제 후 재인증까지 확인합니다.
+
 ## Android 창 조작 회귀 시험
 
 대기 상태는 `adb shell am instrument -w -e idleTest standby kr.local.alpharemote.test/kr.local.alpharemote.MobileTest`로 시험합니다. 자체 가상 디스플레이에 색을 바꿔 그립니다. 접속자가 없을 때는 인코딩이 멈추고, 접속이 돌아오면 새 키 프레임과 후속 움직임이 도착하는지 네 번 확인합니다. 실제 기기 화면은 캡처하지 않습니다.

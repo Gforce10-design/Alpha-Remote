@@ -59,6 +59,11 @@ func newAuth(password []byte) *authentication {
 const maxRecordSize = int(C.TR_AUTH_RECORD_CAP)
 
 func (a *authentication) finish() { a.mu.Lock(); defer a.mu.Unlock(); C.tr_auth_free(a.p); a.p = nil }
+func (a *authentication) endSessions() {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	C.tr_auth_end_sessions(a.p)
+}
 func (a *authentication) valid(id uint64) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()

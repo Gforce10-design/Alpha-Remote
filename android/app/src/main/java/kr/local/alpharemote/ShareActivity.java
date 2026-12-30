@@ -57,6 +57,50 @@ public final class ShareActivity extends ComponentActivity {
     private EditText field;
     private CheckBox control;
     private Button start, stop, access;
+    private final ActivityResultLauncher<String> standbyNotices=registerForActivityResult(
+        new ActivityResultContracts.RequestPermission(), granted->{
+            if(granted)configureStandby();
+            else inform(R.string.standby_notifications);
+        });
+    private void inform(int text) {
+        if(!isFinishing() && !isDestroyed())
+            new AlertDialog.Builder(this).setMessage(text).setPositiveButton(android.R.string.ok,null).show();
+    }
+    private void showCapabilities() {
+        new AlertDialog.Builder(this).setTitle(R.string.window_permission).setMessage(R.string.window_disclosure)
+            .setNegativeButton(R.string.cancel,null)
+            .setPositiveButton(R.string.accessibility_settings,(d,w)->
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).show();
+    }
+    private void configureStandby() {
+        if (StandbyService.requested(this)) {
+            StandbyService.stop(this);cancelPreparation();render();return;
+        }
+        if(lockedForChange() || !StandbyService.supported())return;
+        if (!password.configured()) {editPassword();return;}
+        if (HostDiscovery.activeVPN(this).isEmpty()) {inform(R.string.standby_vpn);return;}
+        if (!StandbyService.registered(this) || ShareEngine.phase().equals("login")) {
+            inform(R.string.standby_link);
+            if(ShareEngine.phase().equals("off"))prepareNetwork(false);
+            return;
+        }
+        if (!RemoteTouch.available() || !StandbyService.available()) {showCapabilities();return;}
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                !=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            standbyNotices.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+            return;
+        }
+        if(!StandbyService.notifications(this)){inform(R.string.standby_notifications);return;}
+        new AlertDialog.Builder(this).setTitle(R.string.standby_header).setMessage(R.string.standby_disclosure)
+            .setNegativeButton(R.string.cancel,null)
+            .setPositiveButton(R.string.standby_start,(d,w)->{
+                if(lockedForChange() || isFinishing() || isDestroyed() ||
+                        !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return;
+                cancelPreparation();
+                if(!StandbyService.enable(this))inform(R.string.standby_fail);
+                render();
+            }).show();
+    }
     // One choice belongs to one projection request. The Activity may survive
     // cancellation, stopping from the notification, or the device locking.
     boolean consumeTouchChoice() {
@@ -98,7 +142,8 @@ public final class ShareActivity extends ComponentActivity {
     }
 
     private boolean lockedForChange() {
-        return requesting || saving || preparing || ScreenShareService.running || ScreenShareService.hasPending();
+        return requesting || saving || preparing || StandbyService.requested(this) ||
+            ScreenShareService.running || ScreenShareService.hasPending();
     }
 
     private void editPassword() {
@@ -220,6 +265,8 @@ public final class ShareActivity extends ComponentActivity {
         stop=findViewById(R.id.shareStop);
         control=findViewById(R.id.touchConsent);
         access=findViewById(R.id.access);
+        findViewById(R.id.standbyAccess).setOnClickListener(v->showCapabilities());
+        findViewById(R.id.standbyToggle).setOnClickListener(v->configureStandby());
         access.setOnClickListener(v -> new AlertDialog.Builder(this)
             .setTitle(R.string.touch_permission).setMessage(R.string.touch_explanation)
             .setNegativeButton(R.string.cancel,null)
@@ -249,7 +296,7 @@ public final class ShareActivity extends ComponentActivity {
             }
         });
         findViewById(R.id.lowerShare).setOnClickListener(v -> {
-            if (ScreenShareService.running && hasWindowFocus()) moveTaskToBack(true);
+            if ((ScreenShareService.running || StandbyService.running()) && hasWindowFocus())moveTaskToBack(true);
         });
         stop.setOnClickListener(v -> {
             cancelPreparation();
@@ -257,7 +304,7 @@ public final class ShareActivity extends ComponentActivity {
         });
         // Reopening a previously configured host may prepare HTTPS. It must
         // never launch a permission dialog, start capture or choose touch.
-        if (state==null && setup.getBoolean("https-completed",false) &&
+        if (state==null && !StandbyService.requested(this) && setup.getBoolean("https-completed",false) &&
                 password.configured() && "off".equals(ShareEngine.phase()) &&
                 !HostDiscovery.activeVPN(this).isEmpty()) {
             render();
@@ -267,7 +314,27 @@ public final class ShareActivity extends ComponentActivity {
     private void render() {
         if (isFinishing() || isDestroyed() || preparing) return;
         String phase=ShareEngine.phase();
+        boolean standby=StandbyService.requested(this);
         boolean sharing=phase.equals("sharing") || phase.equals("connected") || ScreenShareService.running;
+        findViewById(R.id.standbyPanel).setVisibility(StandbyService.supported() && (standby||!sharing)?View.VISIBLE:View.GONE);
+        Button toggle=findViewById(R.id.standbyToggle);
+        toggle.setEnabled(standby || !lockedForChange());
+        toggle.setText(standby?R.string.standby_end:R.string.standby_start);
+        toggle.setBackgroundTintList(android.content.res.ColorStateList.valueOf(standby?0xffaf293a:0xff1c60b1));
+        ((TextView)findViewById(R.id.standbySummary)).setText(!standby?R.string.standby_lead:
+            StandbyService.running()?StandbyService.stateLabel():R.string.standby_access);
+        findViewById(R.id.normalTitle).setVisibility(standby?View.GONE:View.VISIBLE);
+        findViewById(R.id.normalSummary).setVisibility(standby||sharing?View.GONE:View.VISIBLE);
+        status.setVisibility(standby?View.GONE:View.VISIBLE);
+        if(standby) {
+            for(int id:new int[]{R.id.shareStart,R.id.shareStop,R.id.access,R.id.touchConsent,
+                    R.id.passwordPanel,R.id.temporaryMode,R.id.sharePass})findViewById(id).setVisibility(View.GONE);
+            findViewById(R.id.lowerShare).setVisibility(View.VISIBLE);
+            findViewById(R.id.lowerHint).setVisibility(isInMultiWindowMode()?View.VISIBLE:View.GONE);
+            ((TextView)findViewById(R.id.shareSafety)).setText(R.string.standby_hint);
+            return;
+        }
+        ((TextView)findViewById(R.id.shareSafety)).setText(R.string.share_safety);
         boolean ready=phase.equals("ready") && !sharing;
         if (ready && !setup.getBoolean("https-completed",false))
             setup.edit().putBoolean("https-completed",true).apply();
@@ -335,7 +402,7 @@ public final class ShareActivity extends ComponentActivity {
     @Override protected void onDestroy() {
         SharingWindow.focusChanged(this,false);
         cancelPreparation();
-        if (isFinishing() && !ScreenShareService.running && !ScreenShareService.hasPending())
+        if (isFinishing() && !StandbyService.requested(this) && !ScreenShareService.running && !ScreenShareService.hasPending())
             ShareEngine.work.execute(ShareEngine::stop);
         super.onDestroy();
     }

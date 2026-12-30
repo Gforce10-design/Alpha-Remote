@@ -83,6 +83,11 @@ func TestMobileViewer(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			control := mode == "android-control"
 			h := testHost(t, control)
+			cadence := interval
+			if control && os.Getenv("ALPHA_STANDBY_TEST") == "1" {
+				h.standby = true
+				cadence = 380 * time.Millisecond
+			}
 			h.platform = strings.Split(mode, "-")[0]
 			h.owner = func(address string) bool { return address == "127.0.0.1" }
 			h.dimensions(width, height)
@@ -112,7 +117,7 @@ func TestMobileViewer(t *testing.T) {
 			}
 			completed := make(chan error, 1)
 			go func() { completed <- cmd.Wait() }()
-			ticker := time.NewTicker(interval)
+			ticker := time.NewTicker(cadence)
 			defer ticker.Stop()
 			go h.watchdog()
 			down, up, home := false, false, false

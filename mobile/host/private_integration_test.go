@@ -131,7 +131,14 @@ func privateNetworkRoundTrip(t testing.TB) {
 		samples = androidPattern(t, path)
 		width, height = 1920, 1200
 	}
-	h, err := newHost(sender, state, readyCert, "android", mobileIdentity("Galaxy Tab S10+", true), secret, width, height, true)
+	standby := os.Getenv("ALPHA_STANDBY_TEST") == "1"
+	fixtureDevice := mobileIdentity("Galaxy Tab S10+", true)
+	if standby {
+		fixtureDevice.vpnNodeID = "test-only-registered-android"
+	}
+	record := passwordRecord(secret)
+	defer clear(record)
+	h, err := newHostFromRecord(sender, state, readyCert, "android", fixtureDevice, record, width, height, true, standby)
 	stopOn(err, "start-production-host")
 	defer h.close()
 	endpoint := "https://" + h.authority
@@ -175,6 +182,16 @@ func privateNetworkRoundTrip(t testing.TB) {
 		Name, DeviceType  string
 		ViewOnly          bool
 		Ready             bool
+		Standby           bool
+		Reason            string
+	}
+	if standby {
+		send("GET", "/api/device", nil, 200, &advert)
+		if !advert.Standby || advert.Ready {
+			t.Fatal("standby opened before local checks")
+		}
+		send("POST", "/api/auth/password", secret, 423, nil)
+		h.standbyState(0)
 	}
 	send("GET", "/api/device", nil, 200, &advert)
 	if advert.Platform != "android" || advert.Service != "alpharemote" || !advert.Ready {
@@ -282,6 +299,24 @@ func privateNetworkRoundTrip(t testing.TB) {
 		t.Log("CHECK WebRTC via private UDP: H264 packet and return tap at 50%,25%")
 	}
 	exerciseMedia()
+	if standby {
+		h.standbyState(1)
+		if h.current() != nil || h.viewerActive() || h.take() != "" {
+			t.Fatal("locked host kept media or input")
+		}
+		send("GET", "/api/device", nil, 200, &advert)
+		if advert.Ready || advert.Reason != "locked" {
+			t.Fatal("wrong lock state")
+		}
+		send("GET", "/api/status", nil, 423, nil)
+		h.standbyState(0)
+		send("GET", "/api/status", nil, 401, nil)
+		login.Session = ""
+		send("POST", "/api/auth/password", secret, 200, &login)
+		start = time.Now()
+		exerciseMedia()
+		t.Log("CHECK standby blocked on lock, old login denied, fresh media and input confirmed")
+	}
 	if realTime {
 		// Background video must close on idle. The same login must still be
 		// accepted for a new media session up to the absolute deadline.

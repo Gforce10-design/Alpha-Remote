@@ -8,14 +8,29 @@ package kr.local.alpharemote;
 final class TouchTarget {
     private int windowId = -1;
     private String allowedApp;
+    private int lastApp=-1, systemEvent=-1;
+    int lastApp(){return lastApp;}
+    int systemEvent(){return systemEvent;}
+    void removed(int id) {
+        if(id>=0 && (id==lastApp || id==windowId))block();
+        else if(id>=0 && systemEvent==id)systemEvent=-1;
+    }
 
     void block() {
         windowId = -1;
         allowedApp = null;
+        lastApp=systemEvent=-1;
     }
 
     /** Return true only if an in-flight press should be cancelled. */
     boolean window(String app,int id,String self) {
+        if ("com.android.systemui".equals(app)) {
+            if(allowedApp!=null)lastApp=windowId;
+            systemEvent=id;
+            allowedApp=null;
+            windowId=-1;
+            return true;
+        }
         if (app == null || !app.contains(".") || app.equals(self) ||
                 app.contains("settings") || app.contains("systemui") ||
                 app.contains("permissioncontroller") || app.contains("packageinstaller") ||
@@ -26,6 +41,7 @@ final class TouchTarget {
         boolean changed = id < 0 || windowId != id || !app.equals(allowedApp);
         windowId = id;
         allowedApp = app;
+        lastApp=systemEvent=-1;
         return changed;
     }
 

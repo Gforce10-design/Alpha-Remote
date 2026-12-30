@@ -309,6 +309,10 @@ public final class MobileTest extends Instrumentation {
                 raw.put("viewOnly",false);
                 if(HostDiscovery.device(origin,"fake","Desk",raw).viewOnly())
                     throw new AssertionError("verified control disabled");
+                raw.put("standby",true).put("ready",false).put("reason","locked");
+                var paused=HostDiscovery.device(origin,"fake","Desk",raw);
+                if(!paused.standby() || paused.connectable() || !"locked".equals(paused.issue()))
+                    throw new AssertionError("locked standby allowed a connection");
                 runOnMainSync(() -> inventoryPreview(launch,tablet,target));
                 waitForIdleSync();
                 SystemClock.sleep(400);

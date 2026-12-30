@@ -72,17 +72,25 @@ JNIEXPORT jbyteArray JNICALL METHOD(verifier)(JNIEnv *env,jclass type,jbyteArray
     clear_private(record,sizeof record);
     return output;
 }
-JNIEXPORT jboolean JNICALL METHOD(beginVerified)(JNIEnv *env,jclass type,jbyteArray value,jint width,jint height,jboolean control) {
+static jboolean begin_share(JNIEnv *env,jbyteArray value,jint width,jint height,jboolean control,jboolean standby) {
     if (!value) return JNI_FALSE;
     jsize length=(*env)->GetArrayLength(env,value);
     if (length<=0 || length>=128) return JNI_FALSE;
     jbyte *bytes=(*env)->GetByteArrayElements(env,value,NULL);
     if (!bytes) return JNI_FALSE;
-    int ok=AlphaShareRecord(bytes,length,width,height,control);
+    int ok=standby?AlphaStandbyRecord(bytes,length,width,height):AlphaShareRecord(bytes,length,width,height,control);
     clear_private(bytes,(size_t)length);
     (*env)->ReleaseByteArrayElements(env,value,bytes,0);
     return ok?JNI_TRUE:JNI_FALSE;
 }
+JNIEXPORT jboolean JNICALL METHOD(beginVerified)(JNIEnv *env,jclass type,jbyteArray value,jint width,jint height,jboolean control) {
+    return begin_share(env,value,width,height,control,JNI_FALSE);
+}
+JNIEXPORT jboolean JNICALL METHOD(beginStandby)(JNIEnv *env,jclass type,jbyteArray value,jint width,jint height) {
+    return begin_share(env,value,width,height,JNI_TRUE,JNI_TRUE);
+}
+JNIEXPORT void JNICALL METHOD(standbyState)(JNIEnv *env,jclass type,jint reason) {AlphaStandbyState(reason);}
+JNIEXPORT jlong JNICALL METHOD(standbyViewer)(JNIEnv *env,jclass type) {return (jlong)AlphaStandbyViewer();}
 JNIEXPORT void JNICALL METHOD(frame)(JNIEnv *env,jclass type,jbyteArray frame,jint width,jint height,jboolean sync) {
     jsize count=(*env)->GetArrayLength(env,frame);
     jbyte *data=(*env)->GetByteArrayElements(env,frame,NULL);

@@ -63,7 +63,11 @@ final class HostDiscovery implements AutoCloseable {
     private String registeredAs = "";
 
     record Computer(URI address, String name, String platform, long seen, String deviceType, boolean viewOnly,
-                    String issue, String id, String vpnNodeID) {
+                    String issue, String id, String vpnNodeID, boolean standby) {
+        Computer(URI address, String name, String platform, long seen, String deviceType, boolean viewOnly,
+                 String issue, String id, String vpnNodeID) {
+            this(address,name,platform,seen,deviceType,viewOnly,issue,id,vpnNodeID,false);
+        }
         Computer(URI address, String name, String platform, long seen, String deviceType, boolean viewOnly,
                  String issue, String id) {
             this(address,name,platform,seen,deviceType,viewOnly,issue,id,"");
@@ -337,7 +341,8 @@ final class HostDiscovery implements AutoCloseable {
             !Boolean.FALSE.equals(data.opt("viewOnly")) : Boolean.TRUE.equals(data.opt("viewOnly")));
         String issue = Boolean.TRUE.equals(data.opt("ready")) ? "" : DeviceAvailability.hostReason(data.optString("reason"));
         String companion=data.opt("vpnNodeID") instanceof String value && value.length()<=128 ? value : "";
-        return new Computer(uri,name,platform,SystemClock.elapsedRealtime(),type,readOnly,issue,id,companion);
+        boolean standby="android".equals(platform) && !readOnly && Boolean.TRUE.equals(data.opt("standby"));
+        return new Computer(uri,name,platform,SystemClock.elapsedRealtime(),type,readOnly,issue,id,companion,standby);
     }
     private void publish() {
         boolean roster="linked".equals(directoryState);

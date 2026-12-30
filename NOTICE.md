@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.6.0 for Android, 30 December 2026
+
+Adds an opt-in, low-rate standby mode for Android 11 and later with a separate owner-enabled accessibility service, notification controls, authenticated video and session revocation on lock. The existing high-frame-rate MediaProjection mode keeps its system consent flow. The optional service uses window geometry to distinguish a popup caption from a change of foreground app.
+
 ## Alpha Remote 1.5.3 for Android, 29 December 2026
 
 An active, user-approved projection detaches its encoder surface while no authorized viewer is connected. Opening the host panel again can prepare HTTPS on a previously configured host. It does not itself start screen capture or remote input.
