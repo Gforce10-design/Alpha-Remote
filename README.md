@@ -2,7 +2,7 @@
 
 | 기기 | 현재 빌드 | 설치와 시험 |
 | --- | --- | --- |
-| Android | 1.6.1 | [항상 대기와 고속 공유](docs/MOBILE-KO.md#android-항상-대기), [창 조작과 정밀 조작](docs/MOBILE-KO.md#창-이동과-크기-조절), 기기별 원격 비밀번호 |
+| Android | 1.6.2 | [항상 대기와 고속 공유](docs/MOBILE-KO.md#android-항상-대기), [창 조작과 정밀 조작](docs/MOBILE-KO.md#창-이동과-크기-조절), 기기별 원격 비밀번호 |
 | iPhone·iPad | 1.4.1 | 실기기는 Apple 서명이 필요합니다. iOS가 공유한 화면은 보기 전용입니다 |
 | Mac | 1.3.8 빌드 12 | Apple Silicon 호스트와 내장 뷰어 |
 | Windows | 1.3.8 | x64용. Windows 11 가상 머신에서 키 입력 기록과 유니코드 파일 읽기를 확인했습니다. 키 배열별 문자 변환과 등록 파일 다운로드는 [로그인한 바탕화면에서 추가 확인](docs/VALIDATION-1.3.2.md#6-windows-실기기와-가상-머신)이 필요합니다 |

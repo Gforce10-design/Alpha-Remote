@@ -57,4 +57,22 @@ public class PopupPlanTest {
         var p=plan(1200,1300,false);
         assertTrue(p.first().endX()<2800 && p.first().endY()<1624);
     }
+    @Test public void aWideSwipeCannotLeaveTheNextGripInsideTheSystemBackArea(){
+        var first=plan(-793,0,false);
+        var half=apply(original,first.first());
+        var moved=apply(half,first.second(half));
+        assertTrue(moved.left()>=72);
+        assertEquals(original.width(),moved.width());
+        var back=PopupPlan.create(moved,2800,1752,2,793,0,false);
+        assertTrue(back.second(apply(moved,back.first())).x()>60);
+    }
+    @Test public void refusesAnUnsafeSecondGripBeforeExpandingTheFirstCorner(){
+        var b=new PopupPlan.Box(1,16,130,1530,1268);
+        var edges=new PopupPlan.Edges(60,48,60,76);
+        assertNull(PopupPlan.create(b,2800,1752,2,350,0,false,edges));
+        assertNotNull(PopupPlan.create(b,2800,1752,2,120,20,true,edges));
+        var wide=new PopupPlan.Edges(111,60,112,128);
+        var plan=PopupPlan.create(original,2800,1752,2,-793,0,false,wide);
+        assertTrue(plan.first().endX()>111);
+    }
 }

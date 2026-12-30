@@ -71,6 +71,7 @@ public final class RemoteTouch extends AccessibilityService {
         if (instance!=null) instance.cancelPress();
     }
     private void cancelPress() {
+        target.forget();
         pinned=null;
         main.removeCallbacks(forgetPin);
         popup.cancel();
@@ -145,6 +146,20 @@ public final class RemoteTouch extends AccessibilityService {
         pinnedViewer=ShareEngine.standbyViewer();
         main.postDelayed(forgetPin,8000);
     }
+    @androidx.annotation.RequiresApi(30)
+    private PopupPlan.Edges systemEdges(Display display,int dp){
+        try{
+            var context=createDisplayContext(display).createWindowContext(
+                android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,null);
+            var view=context.getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics();
+            var i=view.getWindowInsets().getInsetsIgnoringVisibility(
+                android.view.WindowInsets.Type.systemGestures()|android.view.WindowInsets.Type.systemBars()|
+                android.view.WindowInsets.Type.displayCutout());
+            return new PopupPlan.Edges(i.left,i.top,i.right,i.bottom);
+        }catch(RuntimeException unavailable){
+            return new PopupPlan.Edges(30*dp,28*dp,30*dp,48*dp);
+        }
+    }
     @SuppressWarnings("deprecation")
     private void positionPopup(double x,double y,boolean resize) {
         if (popup.active())return;
@@ -162,10 +177,11 @@ public final class RemoteTouch extends AccessibilityService {
         if(display==null){notice(PopupMotion.UNAVAILABLE);return;}
         Point screen=new Point();
         display.getRealSize(screen);
+        if(width==0 && height==0){width=screen.x;height=screen.y;}
         int dp=Math.max(1,Math.round(getResources().getDisplayMetrics().density));
         long client=ShareEngine.standbyViewer();
         var plan=PopupPlan.create(start,screen.x,screen.y,dp,(int)Math.round(x*screen.x),
-            (int)Math.round(y*screen.y),resize);
+            (int)Math.round(y*screen.y),resize,systemEdges(display,dp));
         popup.start(plan,()->{
             if(!controlEnabled() || !ShareEngine.viewerActive() || client!=ShareEngine.standbyViewer())return null;
             Point now=new Point();

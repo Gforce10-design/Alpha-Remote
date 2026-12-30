@@ -48,4 +48,40 @@ public class WindowAreasTest {
         t.window("com.android.settings",72,"kr.local.alpharemote");
         assertNull(WindowAreas.popup(List.of(chrome,bar),t,2));
     }
+    @Test public void resizeResultRequiresTheOriginalFocusedWindowAndCaptionEveryTime(){
+        var t=new TouchTarget();String self="kr.local.alpharemote";
+        t.window("org.demo.viewer",71,self);
+        assertNotNull(WindowAreas.popup(List.of(chrome,bar),t,2));
+        t.window("com.android.systemui",90,self);
+        assertFalse(t.canTouch(false));
+        assertTrue(WindowAreas.confirmed(List.of(chrome,bar),t,2,1100,515,false));
+        assertFalse(WindowAreas.confirmed(List.of(chrome,bar),t,2,118,118,false));
+        assertFalse(WindowAreas.confirmed(List.of(chrome,bar),t,2,2240,156,false));
+        var overlay=new WindowAreas.Area(90,false,false,false,7,800,300,2200,900);
+        assertFalse(WindowAreas.confirmed(List.of(chrome,bar,overlay),t,2,1100,515,false));
+        assertNull(WindowAreas.popup(List.of(chrome,bar,overlay),t,2));
+        var other=new WindowAreas.Area(96,true,false,false,4,776,110,2290,190);
+        assertFalse(WindowAreas.confirmed(List.of(chrome,other),t,2,1100,515,false));
+        t.window("android",87,self);
+        assertNotNull(WindowAreas.popup(List.of(chrome,bar),t,2));
+        t.window("com.android.permissioncontroller",81,self);
+        assertFalse(WindowAreas.confirmed(List.of(chrome,bar),t,2,1100,515,false));
+        assertNull(WindowAreas.popup(List.of(chrome,bar),t,2));
+    }
+    @Test public void theCachedPairIsForgottenOnRemovalChangeOrExplicitRevocation(){
+        for(String reason:List.of("other","app","title","revoke","settings","keyguard","self")) {
+            var t=new TouchTarget();String self="kr.local.alpharemote";
+            t.window("org.demo.viewer",71,self);
+            assertNotNull(WindowAreas.popup(List.of(chrome,bar),t,2));
+            switch(reason){
+                case "other"->t.window("org.demo.mail",80,self);
+                case "app"->t.removed(71);
+                case "title"->t.removed(72);
+                case "revoke"->t.forget();
+                case "self"->t.window(self,80,self);
+                default->t.window("com.android."+reason,80,self);
+            }
+            assertFalse(WindowAreas.confirmed(List.of(chrome,bar),t,2,1100,515,false));
+        }
+    }
 }

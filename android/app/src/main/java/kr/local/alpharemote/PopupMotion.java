@@ -5,6 +5,7 @@ import java.util.function.Supplier;
 
 /** One user request at a time. All callbacks are serialized on the main thread. */
 final class PopupMotion {
+    private static final int MAX_READBACKS=8;
     static final int UNAVAILABLE=5, FINISHED=6, UNCHANGED=7, INTERRUPTED=8;
     interface Driver {
         boolean swipe(PopupPlan.Swipe path,Consumer<Boolean> complete);
@@ -41,7 +42,9 @@ final class PopupMotion {
         if(!driver.swipe(path,ok->{
             if(part!=ticket || !active())return;
             if(!ok){end(INTERRUPTED);return;}
-            driver.after(350,()->verify(part,second,0,null));
+            // The resize animation can outlive the gesture callback. Wait
+            // for the first geometry commit before comparing stable samples.
+            driver.after(540,()->verify(part,second,0,null));
         })){
             end(UNCHANGED);return;
         }
@@ -50,7 +53,7 @@ final class PopupMotion {
     private void verify(long part,boolean second,int attempt,PopupPlan.Box previous){
         if(!active() || part!=ticket)return;
         var now=current.get();
-        if(now==null && attempt<5 && driver.settling(plan.start().id())){
+        if(now==null && attempt<MAX_READBACKS && driver.settling(plan.start().id())){
             driver.after(120,()->verify(part,second,attempt+1,null));
             return;
         }
@@ -58,7 +61,7 @@ final class PopupMotion {
         // The caption and body can settle on different display frames.
         // Two reads in the same event-loop iteration can both be stale.
         if(!now.equals(previous)){
-            if(attempt<5)driver.after(100,()->verify(part,second,attempt+1,now));
+            if(attempt<MAX_READBACKS)driver.after(100,()->verify(part,second,attempt+1,now));
             else end(INTERRUPTED);
             return;
         }
@@ -73,7 +76,7 @@ final class PopupMotion {
         }
         // Window managers publish final bounds asynchronously. Read again,
         // without repeating input or touching an unexpected window.
-        if(attempt<5)driver.after(105,()->verify(part,second,attempt+1,now));
+        if(attempt<MAX_READBACKS)driver.after(105,()->verify(part,second,attempt+1,now));
         else end(now.equals(plan.start())?UNCHANGED:INTERRUPTED);
     }
 }

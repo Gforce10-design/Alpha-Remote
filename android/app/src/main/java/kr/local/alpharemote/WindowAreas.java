@@ -48,13 +48,31 @@ final class WindowAreas {
         return null;
     }
     static PopupPlan.Box popup(List<Area> windows,TouchTarget target,int dp) {
+        if(confirmed(windows,target,dp,0,0,true))return popup(windows,target.body(),target.strip(),dp);
         var box=popup(windows,target.eligibleWindow(),target.systemEvent(),dp);
-        if(box!=null)return box;
+        if(box!=null){
+            for(Area a:windows)if(a.id!=box.id() && a.app && !a.active && !a.focused &&
+                    Math.abs(a.l-box.left())<=dp && Math.abs(a.t-box.top())<=dp &&
+                    Math.abs(a.r-box.right())<=dp && a.b-a.t>=12*dp && a.b-a.t<=64*dp &&
+                    samePopup(windows,box.id(),a.id,dp,0,0,true)){
+                target.remember(box.id(),a.id);break;
+            }
+            return box;
+        }
         // Some apps publish the title bar as their final state event. Use
         // the previous ID only when both events were from the same regular
         // app AND the newer ID is exactly its non-focused title strip.
         if(target.previousWindow()<0 || target.eligibleWindow()<0 || target.systemEvent()>=0)return null;
-        return popup(windows,target.previousWindow(),target.eligibleWindow(),dp);
+        box=popup(windows,target.previousWindow(),target.eligibleWindow(),dp);
+        if(box!=null)target.remember(box.id(),target.eligibleWindow());
+        return box;
+    }
+    static boolean confirmed(List<Area> windows,TouchTarget target,int dp,int x,int y,boolean ongoing) {
+        // A window-state event can reference the OS's temporary resize
+        // surface after it has disappeared. Require the exact prior pair,
+        // current focus, geometry, hit region and no intervening overlay.
+        return target.body()>=0 && target.strip()>=0 &&
+            samePopup(windows,target.body(),target.strip(),dp,x,y,ongoing);
     }
     // For deciding whether to read the bounds again ONLY. A moving label
     // can lag the application by a display frame. Never dispatch from here.
@@ -69,8 +87,9 @@ final class WindowAreas {
         boolean strip=false;
         for(Area a:windows) {
             if(a.id==id || a.layer<=app.layer || !a.overlaps(app))continue;
+            boolean known=id==target.body() && a.id==target.strip();
             if(strip || !a.app || a.b-a.t<12*dp || a.b-a.t>64*dp ||
-                    Math.abs(a.l-app.l)>32*dp || Math.abs(a.t-app.t)>32*dp || Math.abs(a.r-app.r)>32*dp)
+                    (!known && (Math.abs(a.l-app.l)>32*dp || Math.abs(a.t-app.t)>32*dp || Math.abs(a.r-app.r)>32*dp)))
                 return false;
             strip=true;
         }

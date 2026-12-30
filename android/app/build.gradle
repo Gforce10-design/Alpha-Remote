@@ -22,8 +22,8 @@ android {
         minSdk 28
         targetSdk 36
         testInstrumentationRunner 'kr.local.alpharemote.MobileTest'
-        versionCode 23
-        versionName '1.6.1'
+        versionCode 24
+        versionName '1.6.2'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

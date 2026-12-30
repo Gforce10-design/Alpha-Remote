@@ -1,5 +1,9 @@
 # Notice
 
+## Alpha Remote 1.6.2 for Android, 30 December 2026
+
+The host now takes the system gesture insets into account and rechecks the original focused popup and its title strip after a resize. No new permission or change in enrollment is required.
+
 ## Alpha Remote 1.6.1 for Android, 30 December 2026
 
 Adds explicit move and resize controls for the currently focused popup on compatible Android devices. Window geometry stays on the host. The authenticated viewer sends a relative change only. Existing permissions and standby enrollment are unchanged.

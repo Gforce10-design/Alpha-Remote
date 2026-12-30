@@ -16,7 +16,7 @@ public class PopupMotionTest {
         PopupMotion move=new PopupMotion(this);
         void begin(){move.start(PopupPlan.create(start,2800,1752,2,-160,0,false),()->now);}
         public boolean swipe(PopupPlan.Swipe path,Consumer<Boolean> end){actions.add(path);pending=end;return true;}
-        public void after(long ms,Runnable r){(ms>500?timeouts:checks).add(r);}
+        public void after(long ms,Runnable r){(ms>1500?timeouts:checks).add(r);}
         public void result(int id){response=id;}
         void finish(){pending.accept(true);while(!checks.isEmpty())checks.remove(0).run();}
     }

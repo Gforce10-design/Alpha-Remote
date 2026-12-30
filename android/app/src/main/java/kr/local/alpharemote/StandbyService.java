@@ -122,8 +122,10 @@ public final class StandbyService extends AccessibilityService {
         StandbyService s=current;
         if(s==null || target.lastApp()<0 || !s.unlocked() || !RemoteTouch.controlEnabled() ||
                 !ShareEngine.viewerActive())return false;
-        return WindowAreas.samePopup(s.areas(),target.lastApp(),target.systemEvent(),
-            Math.max(1,Math.round(s.getResources().getDisplayMetrics().density)),x,y,ongoing);
+        var windows=s.areas();
+        int dp=Math.max(1,Math.round(s.getResources().getDisplayMetrics().density));
+        return WindowAreas.confirmed(windows,target,dp,x,y,ongoing) ||
+            WindowAreas.samePopup(windows,target.lastApp(),target.systemEvent(),dp,x,y,ongoing);
     }
     static PopupPlan.Box popup(TouchTarget target,int dp){
         StandbyService s=current;
